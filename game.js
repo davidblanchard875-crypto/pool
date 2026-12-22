@@ -53,6 +53,9 @@
     abilityActive: 0,
     synergyActive: 0,
     damageBoost: 0,
+    slowTimer: 0,
+    malus: '',
+    malusTimer: 0,
     ally: null,
     allyTraitorTimer: 30,
     loot: [],
@@ -223,6 +226,9 @@
     state.abilityActive = 0;
     state.synergyActive = 0;
     state.damageBoost = 0;
+    state.slowTimer = 0;
+    state.malus = '';
+    state.malusTimer = 0;
     const characterIndex = CHARACTER_ORDER.indexOf(state.character);
     const allyId = CHARACTER_ORDER[(characterIndex + 1) % CHARACTER_ORDER.length];
     state.ally = { id: allyId, x: state.posX + 1, y: state.posY, cooldown: 0 };
@@ -511,7 +517,7 @@
     const strafe = Math.max(-1, Math.min(1, keyboardStrafe + gamepadState.moveX));
     if (!forward && !strafe) return;
     const length = Math.hypot(forward, strafe);
-    const speed = (state.keys.shift || gamepadState.run ? 4 : 2.5) * CHARACTERS[state.character].speed * dt / length;
+    const speed = (state.keys.shift || gamepadState.run ? 4 : 2.5) * CHARACTERS[state.character].speed * (state.slowTimer > 0 ? 0.6 : 1) * dt / length;
     const dx = (Math.cos(state.angle) * forward + Math.cos(state.angle + Math.PI / 2) * strafe) * speed;
     const dy = (Math.sin(state.angle) * forward + Math.sin(state.angle + Math.PI / 2) * strafe) * speed;
     tryMove(dx, dy);
@@ -869,7 +875,29 @@
     });
     state.ally = null;
     state.synergyActive = 0;
-    state.message = `Trahison ! ${traitorName} a rejoint l'équipe ennemie !`;
+    const malusTypes = ['vie', 'score', 'munitions', 'ralentir', 'capacite'];
+    const malus = malusTypes[Math.floor(Math.random() * malusTypes.length)];
+    let malusMessage = '';
+    if (malus === 'vie') {
+      state.health = Math.max(1, state.health - 20);
+      malusMessage = 'Malus : -20 PV';
+    } else if (malus === 'score') {
+      state.score = Math.max(0, state.score - 100);
+      malusMessage = 'Malus : -100 points';
+    } else if (malus === 'munitions') {
+      const id = currentWeaponId();
+      state.ammoByWeapon[id] = Math.max(0, state.ammoByWeapon[id] - 10);
+      malusMessage = 'Malus : -10 munitions';
+    } else if (malus === 'ralentir') {
+      state.slowTimer = 10;
+      malusMessage = 'Malus : ralentissement 10s';
+    } else {
+      state.abilityCooldown = Math.max(state.abilityCooldown, 15);
+      malusMessage = 'Malus : capacité bloquée 15s';
+    }
+    state.malus = malusMessage;
+    state.malusTimer = 5;
+    state.message = `Trahison ! ${traitorName} trahit. ${malusMessage}`;
     state.messageTime = 3;
   }
 
@@ -911,6 +939,8 @@
     state.abilityActive = Math.max(0, state.abilityActive - dt);
     state.synergyActive = Math.max(0, state.synergyActive - dt);
     state.damageBoost = Math.max(0, state.damageBoost - dt);
+    state.slowTimer = Math.max(0, state.slowTimer - dt);
+    state.malusTimer = Math.max(0, state.malusTimer - dt);
     if (state.allyTraitorTimer > 0) {
       state.allyTraitorTimer -= dt;
       if (state.allyTraitorTimer <= 0) {
@@ -1392,6 +1422,7 @@
     if (state.eventActive) ctx.fillText(`Événement ${state.eventActive} ${Math.ceil(state.eventTime)}s`, width - 16, 80);
     if (state.ally) ctx.fillText(`Allié ${CHARACTERS[state.ally.id].name}`, width - 16, 106);
     if (state.enemies.some(enemy => enemy.type === 'traitor')) ctx.fillText('Traître actif', width - 16, 184);
+    if (state.malusTimer > 0) ctx.fillText(state.malus, width - 16, 210);
     if (state.synergyActive > 0) ctx.fillText(`Synergie ${Math.ceil(state.synergyActive)}s`, width - 16, 132);
     ctx.fillText(`Capacité ${state.abilityCooldown > 0 ? Math.ceil(state.abilityCooldown) + 's' : 'PRÊTE'}`, width - 16, 158);
     if (state.reloading > 0) {
