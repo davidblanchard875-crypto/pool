@@ -11,6 +11,20 @@
     pool: { name: 'POOL', health: 100, speed: 1, damage: 1, utility: 2, portrait: 'characters/pool.png' }
   };
   const CHARACTER_ORDER = ['gwaenosaure', 'the-ironic-mask', 'pool'];
+  const RARITIES = [
+    { id: 'common', name: 'Commun', color: '#9aa0a6', multiplier: 1 },
+    { id: 'rare', name: 'Rare', color: '#2b7ad9', multiplier: 1.5 },
+    { id: 'epic', name: 'Épique', color: '#7a2bd4', multiplier: 2 },
+    { id: 'legendary', name: 'Légendaire', color: '#ffd34d', multiplier: 3 }
+  ];
+
+  function rollRarity() {
+    const roll = Math.random();
+    if (roll < 0.05) return RARITIES[3];
+    if (roll < 0.15) return RARITIES[2];
+    if (roll < 0.4) return RARITIES[1];
+    return RARITIES[0];
+  }
   let map = [];
   let arena = null;
   const state = {
@@ -56,6 +70,15 @@
     slowTimer: 0,
     malus: '',
     malusTimer: 0,
+    skillPoints: 0,
+    nextSkillAt: 5,
+    skills: { vitality: 0, damage: 0, cooldown: 0 },
+    bonusHealth: 0,
+    bonusDamage: 0,
+    bonusCooldownReduction: 0,
+    materials: 0,
+    reputation: 0,
+    reputationTier: 0,
     ally: null,
     allyTraitorTimer: 30,
     loot: [],
@@ -197,7 +220,7 @@
     state.posX = arena.playerSpawn.x;
     state.posY = arena.playerSpawn.y;
     state.angle = 0;
-    state.health = CHARACTERS[state.character].health;
+    state.health = CHARACTERS[state.character].health + state.bonusHealth;
     state.wave = 1;
     state.enemies = [];
     state.matchTime = 120;
@@ -570,8 +593,8 @@
       }
     }
     if (target && !weapon.explosion) {
-      let damage = weapon.damage * CHARACTERS[state.character].damage * (state.damageBoost > 0 ? 1.5 : 1);
-      if (weapon.critical && perfect) damage = weapon.critical * CHARACTERS[state.character].damage * (state.damageBoost > 0 ? 1.5 : 1);
+      let damage = weapon.damage * CHARACTERS[state.character].damage * (state.damageBoost > 0 ? 1.5 : 1) * (1 + state.bonusDamage);
+      if (weapon.critical && perfect) damage = weapon.critical * CHARACTERS[state.character].damage * (state.damageBoost > 0 ? 1.5 : 1) * (1 + state.bonusDamage);
       target.hp -= damage;
       if (weapon.knockback) {
         const dx = target.x - state.posX;
@@ -592,7 +615,7 @@
     const remaining = [];
     for (const enemy of state.enemies) {
       const distance = Math.hypot(enemy.x - x, enemy.y - y);
-      if (distance <= weapon.explosion) enemy.hp -= weapon.damage * CHARACTERS[state.character].damage * (state.damageBoost > 0 ? 1.5 : 1) * (1 - distance / weapon.explosion * 0.5);
+      if (distance <= weapon.explosion) enemy.hp -= weapon.damage * CHARACTERS[state.character].damage * (state.damageBoost > 0 ? 1.5 : 1) * (1 + state.bonusDamage) * (1 - distance / weapon.explosion * 0.5);
       if (enemy.hp > 0) remaining.push(enemy);
       else {
         dropLoot(enemy);
@@ -665,7 +688,7 @@
       }
     }
     if (target) {
-      target.hp -= 50 * CHARACTERS[state.character].damage * (state.damageBoost > 0 ? 1.5 : 1);
+      target.hp -= 50 * CHARACTERS[state.character].damage * (state.damageBoost > 0 ? 1.5 : 1) * (1 + state.bonusDamage);
       if (target.hp <= 0) {
         removeEnemy(target);
         const id = currentWeaponId();
@@ -782,6 +805,45 @@
       } else c4Remaining.push(c4);
     }
     state.activeC4 = c4Remaining;
+  }
+
+  function craft() {
+    if (state.materials < 3) {
+      state.message = 'Crafting : il faut 3 matériaux';
+      state.messageTime = 2;
+      return;
+    }
+    state.materials -= 3;
+    const roll = Math.random();
+    if (roll < 0.25) {
+      const id = LOADOUT_ORDER[Math.floor(Math.random() * LOADOUT_ORDER.length)];
+      state.ammoByWeapon[id] = WEAPONS[id].ammo;
+      if (!state.unlocked.includes(id)) state.unlocked.push(id);
+      state.message = `Crafting : ${WEAPONS[id].name} !`;
+    } else if (roll < 0.5) {
+      for (const type of Object.keys(state.utilityAmmo)) state.utilityAmmo[type] += 1;
+      state.message = 'Crafting : +1 utilitaire';
+    } else if (roll < 0.75) {
+      state.health = Math.min(CHARACTERS[state.character].health + state.bonusHealth, state.health + 30);
+      state.message = 'Crafting : +30 PV';
+    } else {
+      addScore(150);
+      state.message = 'Crafting : +150 points';
+    }
+    state.messageTime = 2;
+  }
+
+  function spendSkill(type) {
+    if (state.skillPoints <= 0) return;
+    state.skillPoints -= 1;
+    state.skills[type] += 1;
+    if (type === 'vitality') {
+      state.bonusHealth += 10;
+      state.health += 10;
+    } else if (type === 'damage') state.bonusDamage += 0.05;
+    else state.bonusCooldownReduction = Math.min(0.5, state.bonusCooldownReduction + 0.05);
+    state.message = `Compétence ${type} niveau ${state.skills[type]}`;
+    state.messageTime = 2;
   }
 
   function triggerEvent() {
@@ -903,7 +965,7 @@
 
   function useAbility() {
     if (state.paused || state.gameOver || state.abilityCooldown > 0) return;
-    state.abilityCooldown = 10;
+    state.abilityCooldown = Math.max(2, 10 * (1 - state.bonusCooldownReduction));
     state.abilityActive = 5;
     if (state.character === 'gwaenosaure') {
       const dx = Math.cos(state.angle) * 2;
@@ -988,7 +1050,7 @@
     if (!spawn) return;
     const crateTypes = ['weapon', 'health', 'utility', 'score'];
     const crateType = crateTypes[Math.floor(Math.random() * crateTypes.length)];
-    state.loot.push({ x: spawn.x, y: spawn.y, type: 'crate', crateType, ttl: 30 });
+    state.loot.push({ x: spawn.x, y: spawn.y, type: 'crate', crateType, ttl: 30, rarity: rollRarity() });
   }
 
   function updateMatchLoot(dt) {
@@ -1005,27 +1067,39 @@
     if (roll < 0.35) type = 'health';
     else if (roll < 0.65) type = 'ammo';
     else if (roll < 0.85) type = 'equipment';
-    const item = { x: enemy.x, y: enemy.y, type, ttl: 20 };
+    const item = { x: enemy.x, y: enemy.y, type, ttl: 20, rarity: rollRarity() };
     if (type === 'equipment') item.weapon = LOADOUT_ORDER[Math.floor(Math.random() * LOADOUT_ORDER.length)];
     state.loot.push(item);
+    state.materials += 1;
+    state.reputation += 1;
+    const newTier = state.reputation >= 50 ? 3 : state.reputation >= 25 ? 2 : state.reputation >= 10 ? 1 : 0;
+    if (newTier > state.reputationTier) {
+      state.reputationTier = newTier;
+      if (newTier === 1) state.bonusDamage += 0.05;
+      if (newTier === 2) state.bonusHealth += 10;
+      if (newTier === 3) state.bonusCooldownReduction = Math.min(0.5, state.bonusCooldownReduction + 0.1);
+      state.message = `Réputation niveau ${newTier} !`;
+      state.messageTime = 2;
+    }
   }
 
   function updateLoot(dt) {
     const remaining = [];
     for (const item of state.loot) {
+      const rarityMultiplier = item.rarity ? item.rarity.multiplier : 1;
       item.ttl -= dt;
       const distance = Math.hypot(state.posX - item.x, state.posY - item.y);
       if (distance < 1) {
         if (item.type === 'health') {
-          state.health = Math.min(CHARACTERS[state.character].health, state.health + 25);
+          state.health = Math.min(CHARACTERS[state.character].health + state.bonusHealth, state.health + 25 * rarityMultiplier);
           state.message = '+25 PV';
         } else if (item.type === 'ammo') {
           const id = currentWeaponId();
-          state.ammoByWeapon[id] = Math.min(WEAPONS[id].ammo, state.ammoByWeapon[id] + 10);
+          state.ammoByWeapon[id] = Math.min(WEAPONS[id].ammo, state.ammoByWeapon[id] + 10 * rarityMultiplier);
           state.message = '+10 munitions';
         } else if (item.type === 'bonus') {
-          addScore(50);
-          state.message = '+50 points';
+          addScore(50 * rarityMultiplier);
+          state.message = `+${50 * rarityMultiplier} points`;
         } else if (item.type === 'crate') {
           if (item.crateType === 'weapon') {
             const id = LOADOUT_ORDER[Math.floor(Math.random() * LOADOUT_ORDER.length)];
@@ -1033,21 +1107,21 @@
             if (!state.unlocked.includes(id)) state.unlocked.push(id);
             state.message = `Coffre arme : ${WEAPONS[id].name} !`;
           } else if (item.crateType === 'health') {
-            state.health = Math.min(CHARACTERS[state.character].health, state.health + 50);
+            state.health = Math.min(CHARACTERS[state.character].health + state.bonusHealth, state.health + 50 * rarityMultiplier);
             state.message = 'Coffre soin : +50 PV';
           } else if (item.crateType === 'utility') {
-            for (const type of Object.keys(state.utilityAmmo)) state.utilityAmmo[type] += 1;
+            for (const type of Object.keys(state.utilityAmmo)) state.utilityAmmo[type] += Math.max(1, Math.round(rarityMultiplier));
             state.message = 'Coffre utilitaires : +1 charge';
           } else {
-            addScore(200);
-            state.message = 'Coffre score : +200 points';
+            addScore(200 * rarityMultiplier);
+            state.message = `Coffre score : +${200 * rarityMultiplier} points`;
           }
           state.messageTime = 2;
           continue;
         } else if (item.type === 'equipment') {
           const id = item.weapon;
           state.ammoByWeapon[id] = WEAPONS[id].ammo;
-          addScore(100);
+          addScore(100 * rarityMultiplier);
           state.message = `Équipement récupéré : ${WEAPONS[id].name}`;
         }
         state.messageTime = 2;
@@ -1201,6 +1275,12 @@
     state.muzzle = Math.max(0, state.muzzle - dt);
     state.recoil = Math.max(0, state.recoil - dt * 0.5);
     state.messageTime = Math.max(0, state.messageTime - dt);
+    while (state.kills >= state.nextSkillAt) {
+      state.skillPoints += 1;
+      state.nextSkillAt += 5;
+      state.message = 'Point de compétence gagné !';
+      state.messageTime = 2;
+    }
     if (state.reloading > 0) {
       state.reloading -= dt;
       if (state.reloading <= 0) {
@@ -1355,7 +1435,7 @@
     for (const c4 of state.activeC4) drawMarker(c4.x, c4.y, '#ff3b3b', 'C4', dirX, dirY, planeX, planeY);
     if (state.ally) drawMarker(state.ally.x, state.ally.y, '#4dff88', CHARACTERS[state.ally.id].name, dirX, dirY, planeX, planeY);
     for (const item of state.loot) {
-      const color = item.type === 'health' ? '#4dff88' : item.type === 'ammo' || item.type === 'crate' ? '#ffd34d' : item.type === 'bonus' ? '#ff2bd6' : '#00f0ff';
+      const color = item.rarity ? item.rarity.color : item.type === 'health' ? '#4dff88' : item.type === 'ammo' || item.type === 'crate' ? '#ffd34d' : item.type === 'bonus' ? '#ff2bd6' : '#00f0ff';
       const label = item.type === 'health' ? '+' : item.type === 'ammo' ? 'AMMO' : item.type === 'bonus' ? 'BONUS' : item.type === 'crate' ? 'COFFRE' : WEAPONS[item.weapon].name;
       drawMarker(item.x, item.y, color, label, dirX, dirY, planeX, planeY);
     }
@@ -1423,6 +1503,8 @@
     if (state.ally) ctx.fillText(`Allié ${CHARACTERS[state.ally.id].name}`, width - 16, 106);
     if (state.enemies.some(enemy => enemy.type === 'traitor')) ctx.fillText('Traître actif', width - 16, 184);
     if (state.malusTimer > 0) ctx.fillText(state.malus, width - 16, 210);
+    ctx.fillText(`Comp ${state.skillPoints} · Rép ${state.reputation} · Mat ${state.materials}`, width - 16, 236);
+    ctx.fillText(`V${state.skills.vitality} D${state.skills.damage} C${state.skills.cooldown}`, width - 16, 262);
     if (state.synergyActive > 0) ctx.fillText(`Synergie ${Math.ceil(state.synergyActive)}s`, width - 16, 132);
     ctx.fillText(`Capacité ${state.abilityCooldown > 0 ? Math.ceil(state.abilityCooldown) + 's' : 'PRÊTE'}`, width - 16, 158);
     if (state.reloading > 0) {
@@ -1512,6 +1594,10 @@
     if (key === 'f') toggleDualWield();
     if (key === 'v') melee();
     if (key === 'e') useAbility();
+    if (key === 'x') craft();
+    if (key === '7') spendSkill('vitality');
+    if (key === '8') spendSkill('damage');
+    if (key === '9') spendSkill('cooldown');
     if (event.code === 'Space') {
       shoot();
       event.preventDefault();

@@ -12,6 +12,7 @@ Ouvrir `index.html` dans un navigateur Windows, sans build ni dépendance extern
 - Système de trahison : en cours de round, le coéquipier IA peut rejoindre l’équipe ennemie et devenir un ennemi à éliminer (200 points). La trahison applique aussi un malus aléatoire : -20 PV, -100 points, -10 munitions, ralentissement 10 s ou capacité bloquée 15 s.
 - Butin à la mort des ennemis : PV, munitions, bonus de score ou équipement récupérable automatiquement au contact.
 - Coffres de butin pendant les rounds : apparaissent toutes les 25 secondes et s’ouvrent au contact (arme, soin, utilitaires ou score).
+- Pack progression : arbre de compétences (touches 7/8/9), rareté du loot avec multiplicateurs, crafting (touche X, 3 matériaux) et réputation avec niveaux de bonus.
 
 - 12 000 arènes générées procéduralement, petites ou grandes.
 - Mode Mutation (touche M ou bouton Y) : arènes modifiées toutes les 6 secondes et monstres plus rapides et résistants.
