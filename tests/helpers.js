@@ -64,10 +64,10 @@ function expose(source, names) {
 
 function createGame() {
   const { context, listeners } = createBrowser('game');
-  for (const file of ['anticheat.js', 'arenas.js', 'weapons.js', 'ai.js', 'game-ai.js', 'abilities.js']) runScript(context, file);
+  for (const file of ['anticheat.js', 'arenas.js', 'weapons.js', 'ai.js', 'game-ai.js', 'spells.js', 'abilities.js']) runScript(context, file);
   const source = expose(
     fs.readFileSync(path.join(root, 'game.js'), 'utf8'),
-    'state, resetGame, maxHealth, spawnBoss, useAbility, useSpecialAbility, unlockExclusiveSkill, unlockNextExclusiveSkill, abilityIds, cycleAbility, currentAbilityId, currentAbilityName, abilityRarity, abilityPower, teleportGhost, summonCreatures, updateSummons, throwGrenade, applyWeaponEffect, hackEnemies, damagePlayer, explodeAt, updateTraps, updateLoot, update, updateGrenades, updateEnemies, fireSingle, shoot, updateGamepad, updateDebris, render, setQuality, cycleQuality, updateQuality, resize, isLowQuality, nextArena, updateAbility, moveEnemyToward, spawnEnemy, applyGeneratedContent, spawnGeneratedContent, registerEnemyDeath, toggleClimb, updateClimb, updatePlayer, tryMove, getPlayerObservation, getAllyOutcome, getZBuffer: () => zBuffer, getArena: () => arena'
+    'state, resetGame, maxHealth, spawnBoss, useAbility, useSpecialAbility, unlockExclusiveSkill, unlockNextExclusiveSkill, abilityIds, cycleAbility, cycleSpell, cycleSpellSort, currentSpell, castSpell, applySpell, spellTargets, currentAbilityId, currentAbilityName, abilityRarity, abilityPower, teleportGhost, summonCreatures, updateSummons, throwGrenade, applyWeaponEffect, hackEnemies, damagePlayer, explodeAt, updateTraps, updateLoot, update, updateGrenades, updateEnemies, fireSingle, shoot, updateGamepad, updateDebris, render, setQuality, cycleQuality, updateQuality, resize, isLowQuality, nextArena, updateAbility, moveEnemyToward, spawnEnemy, applyGeneratedContent, spawnGeneratedContent, registerEnemyDeath, toggleClimb, updateClimb, updatePlayer, tryMove, getPlayerObservation, getAllyOutcome, getZBuffer: () => zBuffer, getArena: () => arena'
   );
   vm.runInContext(source, context, { filename: 'game.js' });
   return { api: context.__test, listeners, context };

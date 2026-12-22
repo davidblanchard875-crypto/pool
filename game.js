@@ -74,6 +74,10 @@
     abilityCooldown: 0,
     abilityActive: 0,
     abilityIndex: 0,
+    spellIndex: 0,
+    spellSort: 'rarity',
+    spellCooldown: 0,
+    currentSpell: null,
     shieldTimer: 0,
     hasteTimer: 0,
     naniteTimer: 0,
@@ -486,6 +490,8 @@
     state.demolitionFlash = 0;
     state.abilityCooldown = 0;
     state.abilityActive = 0;
+    state.spellCooldown = 0;
+    state.currentSpell = null;
     state.shieldTimer = 0;
     state.hasteTimer = 0;
     state.naniteTimer = 0;
@@ -619,6 +625,10 @@
     state.blackoutTimer = 0;
     state.allyAI = null;
     state.abilityIndex = 0;
+    state.spellIndex = 0;
+    state.spellSort = 'rarity';
+    state.spellCooldown = 0;
+    state.currentSpell = null;
     state.summons = [];
     state.allyKills = 0;
     state.allyObservationTimer = 0;
@@ -865,7 +875,10 @@
     const dualButton = Boolean(pad.buttons[11] && pad.buttons[11].pressed);
     const abilityCyclePressed = climbButton && dualButton;
     const abilityCycleActive = abilityCyclePressed || (gamepadState.abilityCycleHeld && (climbButton || dualButton));
-    if (abilityCyclePressed && !gamepadState.abilityCycleHeld) cycleAbility();
+    if (abilityCyclePressed && !gamepadState.abilityCycleHeld) {
+      if (state.character === 'magician') cycleSpell();
+      else cycleAbility();
+    }
     gamepadState.abilityCycleHeld = abilityCycleActive;
     const climbPressed = climbButton && !dualButton && !abilityCycleActive;
     if (climbPressed && !gamepadState.climbHeld) toggleClimb();
@@ -895,7 +908,10 @@
     }
     gamepadState.startHeld = startPressed;
     const modePressed = Boolean(pad.buttons[3] && pad.buttons[3].pressed);
-    if (modePressed && !gamepadState.modeHeld) toggleMode();
+    if (modePressed && !gamepadState.modeHeld) {
+      if (state.character === 'magician') castSpell();
+      else toggleMode();
+    }
     gamepadState.modeHeld = modePressed;
     const grenadePressed = Boolean(pad.buttons[2] && pad.buttons[2].pressed);
     if (grenadePressed && !gamepadState.grenadeHeld) throwGrenade();
@@ -1599,6 +1615,139 @@
     state.messageTime = 2;
   }
 
+  function currentSpell() {
+    if (!state.currentSpell || state.currentSpell.id !== state.spellIndex) state.currentSpell = SpellSystem.generate(state.spellIndex || 0);
+    return state.currentSpell;
+  }
+
+  function cycleSpell() {
+    if (state.character !== 'magician' || state.paused || state.gameOver) return;
+    const sample = SpellSystem.sample(100, state.spellSort || 'rarity');
+    if (!sample.length) return;
+    const currentIndex = sample.findIndex(spell => spell.id === state.spellIndex);
+    const next = sample[(currentIndex + 1) % sample.length];
+    state.spellIndex = next.id;
+    state.currentSpell = null;
+    const spell = currentSpell();
+    state.message = `Sort : ${spell.name} · ${spell.categoryLabel} · ${spell.rarity.name}`;
+    state.messageTime = 2;
+  }
+
+  function cycleSpellSort() {
+    if (state.character !== 'magician' || state.paused || state.gameOver) return;
+    const sorts = ['rarity', 'power', 'type'];
+    state.spellSort = sorts[(sorts.indexOf(state.spellSort || 'rarity') + 1) % sorts.length];
+    state.message = `Tri du grimoire : ${state.spellSort}`;
+    state.messageTime = 2;
+  }
+
+  function spellAimPoint(spell) {
+    const distance = Math.min(6, 2 + spell.radius);
+    return { x: state.posX + Math.cos(state.angle) * distance, y: state.posY + Math.sin(state.angle) * distance };
+  }
+
+  function spellTargets(spell) {
+    const enemies = state.enemies;
+    if (!enemies.length) return [];
+    const point = spellAimPoint(spell);
+    if (spell.target.id === 'all') return [...enemies];
+    if (spell.target.id === 'area' || (spell.target.id === 'self' && !['heal', 'shield'].includes(spell.effect.id))) {
+      return enemies.filter(enemy => Math.hypot(enemy.x - point.x, enemy.y - point.y) <= spell.radius);
+    }
+    if (spell.target.id === 'forward') {
+      return enemies.filter(enemy => {
+        const distance = Math.hypot(enemy.x - state.posX, enemy.y - state.posY);
+        const difference = Math.abs(normalizeAngle(Math.atan2(enemy.y - state.posY, enemy.x - state.posX) - state.angle));
+        return distance <= spell.radius + 4 && difference < 0.7;
+      });
+    }
+    if (spell.target.id === 'random') return [enemies[Math.floor(Math.random() * enemies.length)]];
+    if (spell.target.id === 'boss') {
+      const boss = enemies.find(enemy => enemy.type === 'boss');
+      return boss ? [boss] : [];
+    }
+    if (spell.target.id === 'ally') return [];
+    let best = null;
+    let bestDistance = Infinity;
+    for (const enemy of enemies) {
+      const distance = Math.hypot(enemy.x - state.posX, enemy.y - state.posY);
+      if (distance < bestDistance) {
+        best = enemy;
+        bestDistance = distance;
+      }
+    }
+    return best ? [best] : [];
+  }
+
+  function applySpell(spell) {
+    const power = spell.powerRating;
+    const targets = spellTargets(spell);
+    const point = spellAimPoint(spell);
+    if (spell.target.id === 'ally' && state.ally) {
+      if (spell.effect.id === 'heal') state.health = Math.min(maxHealth(), state.health + power * 5);
+      else if (spell.effect.id === 'shield') state.shieldTimer = Math.max(state.shieldTimer, spell.duration);
+      else if (spell.effect.id === 'damage') state.ally.cooldown = 0;
+      return;
+    }
+    if (spell.effect.id === 'damage') {
+      if (['area', 'forward', 'all', 'self'].includes(spell.target.id)) {
+        explodeAt(point.x, point.y, { explosion: spell.radius, damage: power * 8 }, false);
+      } else {
+        for (const enemy of targets) {
+          enemy.hp -= power * 8;
+          spawnDebris(enemy.x, enemy.y, 3);
+        }
+      }
+      if (spell.target.id === 'chain' && targets[0]) {
+        applyWeaponEffect({ effect: 'chain', damage: power * 4 }, { target: targets[0], x: targets[0].x, y: targets[0].y });
+      }
+    } else if (spell.effect.id === 'slow') {
+      for (const enemy of targets) enemy.slowTimer = Math.max(enemy.slowTimer || 0, spell.duration);
+    } else if (spell.effect.id === 'burn') {
+      state.fireZones.push({ x: point.x, y: point.y, time: spell.duration, radius: spell.radius });
+      for (const enemy of targets) enemy.hp -= power * 2;
+    } else if (spell.effect.id === 'freeze') {
+      for (const enemy of targets) enemy.hacked = Math.max(enemy.hacked || 0, spell.duration);
+    } else if (spell.effect.id === 'pull') {
+      for (const enemy of targets) {
+        const dx = point.x - enemy.x;
+        const dy = point.y - enemy.y;
+        const distance = Math.hypot(dx, dy) || 1;
+        const step = Math.min(1.5 * power, distance);
+        const nextX = enemy.x + dx / distance * step;
+        const nextY = enemy.y + dy / distance * step;
+        if (canMove(nextX, enemy.y)) enemy.x = nextX;
+        if (canMove(enemy.x, nextY)) enemy.y = nextY;
+        enemy.hp -= power * 2;
+        enemy.slowTimer = Math.max(enemy.slowTimer || 0, spell.duration);
+      }
+    } else if (spell.effect.id === 'blind') {
+      for (const enemy of targets) enemy.blind = Math.max(enemy.blind || 0, spell.duration);
+    } else if (spell.effect.id === 'heal') {
+      state.health = Math.min(maxHealth(), state.health + power * 5);
+    } else if (spell.effect.id === 'shield') {
+      state.shieldTimer = Math.max(state.shieldTimer, spell.duration);
+    } else if (spell.effect.id === 'summon') {
+      const creature = spell.summon;
+      summonCreatures([{ type: creature.id, name: creature.name, color: spell.visual.color, speed: creature.speed, damage: creature.damage * power, range: creature.range, rate: creature.rate }]);
+      const summoned = state.summons[state.summons.length - 1];
+      if (summoned) summoned.time = spell.duration;
+    } else if (spell.effect.id === 'score') {
+      addScore(Math.round(power * 10));
+    }
+    removeDeadEnemies();
+  }
+
+  function castSpell() {
+    if (state.character !== 'magician' || state.paused || state.gameOver || state.spellCooldown > 0) return;
+    const spell = currentSpell();
+    state.spellCooldown = spell.cooldown;
+    state.demolitionFlash = Math.max(state.demolitionFlash, 0.12);
+    applySpell(spell);
+    state.message = `${spell.name} · ${spell.categoryLabel} · Puissance ${spell.powerRating} · ${spell.rarity.name}`;
+    state.messageTime = 2;
+  }
+
   function teleportPlayer(distance, label) {
     const originX = state.posX;
     const originY = state.posY;
@@ -1893,6 +2042,7 @@
   function updateAbility(dt) {
     state.abilityCooldown = Math.max(0, state.abilityCooldown - dt);
     state.abilityActive = Math.max(0, state.abilityActive - dt);
+    state.spellCooldown = Math.max(0, state.spellCooldown - dt);
     state.shieldTimer = Math.max(0, state.shieldTimer - dt);
     state.hasteTimer = Math.max(0, state.hasteTimer - dt);
     if (state.naniteTimer > 0) {
@@ -2619,6 +2769,15 @@
     const abilityTier = RARITIES[abilityRarity(currentAbilityId())];
     ctx.fillText(`${currentAbilityName()} [${abilityTier.name}] ${state.abilityCooldown > 0 ? Math.ceil(state.abilityCooldown) + 's' : 'PRÊTE'}`, width - 16, 158);
     if (state.summons.length) ctx.fillText(`Invocations ${state.summons.length}`, width - 16, 380);
+    if (state.character === 'magician') {
+      const spell = currentSpell();
+      ctx.textAlign = 'right';
+      ctx.font = '16px monospace';
+      ctx.fillStyle = spell.rarity.color;
+      const spellCooldown = state.spellCooldown > 0 ? `${Math.ceil(state.spellCooldown)}s` : 'Y';
+      ctx.fillText(`${spell.name} · ${spell.categoryLabel} · PWR ${spell.powerRating} · ${spell.rarity.name} · ${spellCooldown}`, width - 16, 404);
+      ctx.fillStyle = '#00f0ff';
+    }
     if (state.reloading > 0) {
       ctx.textAlign = 'left';
       ctx.fillText('RECHARGEMENT...', 16, 236);
@@ -2780,7 +2939,12 @@
       toggleClimb();
       event.preventDefault();
     }
-    if (key === 't') cycleAbility();
+    if (key === 't') {
+      if (state.character === 'magician') cycleSpell();
+      else cycleAbility();
+    }
+    if (key === 'y' && state.character === 'magician') castSpell();
+    if (key === 'u' && state.character === 'magician') cycleSpellSort();
     if (key === '4') unlockExclusiveSkill(0);
     if (key === '5') unlockExclusiveSkill(1);
     if (key === '6') unlockExclusiveSkill(2);

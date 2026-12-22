@@ -708,3 +708,43 @@ test('le tir à travers un mur exige une altitude réelle', () => {
   state.posZ = 1;
   assert.equal(api.fireSingle(weapon, 0).hit, true);
 });
+
+test('le Magicien lance un sort classé avec son cooldown', () => {
+  const { api } = createGame();
+  const { state } = api;
+  state.character = 'magician';
+  state.characterSelect = false;
+  state.paused = false;
+  state.gameOver = false;
+  state.spellIndex = 0;
+  state.spellCooldown = 0;
+  state.currentSpell = null;
+  state.angle = 0;
+  state.enemies = [{ x: state.posX + 2, y: state.posY, hp: 100 }];
+  const spell = api.currentSpell();
+  assert.equal(spell.categoryLabel, 'Offensive');
+  assert.equal(spell.rarity.name, 'Commun');
+  api.castSpell();
+  assert.ok(state.spellCooldown > 0);
+  assert.match(state.message, /Puissance/);
+  assert.ok(state.enemies[0].hp < 100);
+  api.updateAbility(1);
+  assert.equal(state.spellCooldown, 0);
+});
+
+test('T et Y contrôlent le grimoire du Magicien', () => {
+  const game = createGame();
+  const { state } = game.api;
+  state.character = 'magician';
+  state.characterSelect = false;
+  state.paused = false;
+  state.gameOver = false;
+  state.spellIndex = 0;
+  state.spellCooldown = 0;
+  press(game, 't');
+  assert.notEqual(state.spellIndex, 0);
+  press(game, 'u');
+  assert.equal(state.spellSort, 'power');
+  press(game, 'y');
+  assert.ok(state.spellCooldown > 0);
+});

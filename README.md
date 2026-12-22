@@ -10,7 +10,8 @@ Ouvrir `index.html` dans un navigateur Windows, sans build ni dépendance extern
 - Performance graphique : mode automatique qui passe en qualité économique après des frames lentes, avec résolution interne plafonnée, moins de rays et effets allégés. Touche `K` pour cycle automatique, élevé ou économique.
 - Personnages jouables : Gwaenosaure, The Ironic Mask, POOL, Fantôme et Magicien avec portraits dans le HUD. Sélection au démarrage par clic ou touches 1/2/3/4/5 ; touche P pour changer de perso.
 - Pouvoirs/capacités : E ou D-pad bas active la capacité sélectionnée avec un cooldown de 10 secondes. T ou L3+R3 change de compétence ; les tiers commun, rare, épique et légendaire augmentent la puissance et se débloquent avec le score. Un coéquipier IA attaque les ennemis ; utiliser une capacité près de lui active une synergie avec soin et boost de dégâts.
-- Fantôme et Magicien : le Fantôme se téléporte à travers les murs ; le Magicien invoque une pixie, un dragon et un golem temporaires qui se déplacent et attaquent.
+- Fantôme et Magicien : le Fantôme se téléporte à travers les murs ; le Magicien invoque des créatures temporaires et dispose d’un grimoire procédural de **10 000 000 000 000 combinaisons de sorts**, classées par famille, puissance et rareté avec tri et filtrage à la demande.
+- Sorts du Magicien : `T` ou `L3+R3` change de sort, `U` change le tri (rareté, puissance, type), `Y` ou le bouton Y lance le sort courant ; le HUD affiche sa famille, sa puissance, sa rareté et son cooldown.
 - IA évolutive du coéquipier PNG : observe ton style de jeu, mute ses traits entre les rounds et corrige son rôle (DPS, tank ou soigneur) selon tes PV, ta précision et ton camping. Sa génération est visible dans le HUD.
 - Pack IA avancé : Director AI ajuste la difficulté, les ennemis combinent utility AI et apprentissage par récompenses, A* et prédiction guident leurs déplacements, une escouade génétique évolue entre les rounds, les boss changent de phase et des missions narratives apparaissent.
 - Contenu procédural visible : l’IA génère des renforts, coffres légendaires, boosts, blackouts, primes et soins, avec un journal HUD limité et un sandbox sans accès externe.
@@ -41,8 +42,8 @@ Ouvrir `index.html` dans un navigateur Windows, sans build ni dépendance extern
 
 ### Contrôles
 
-- Clavier/souris : WASD pour déplacer, souris pour viser, clic pour tirer, R pour recharger, Shift pour courir, Ctrl pour l’escalade, T pour changer de compétence, E pour l’activer, 4/5/6 pour les nœuds exclusifs, 0 pour le prochain nœud, 7/8/9 pour l’arbre générique, K pour changer la qualité graphique.
-- Manette Windows : stick gauche pour déplacer, stick droit pour viser, A/RB/RT pour tirer, B pour recharger, X pour l’utilitaire, LB pour le couteau, LT pour le C4, L3 pour l’escalade, L3+R3 pour changer de compétence, D-pad gauche+droite pour débloquer le prochain nœud exclusif, Back pour changer de mode, D-pad haut pour changer d’utilitaire, D-pad gauche/droite pour changer d’arme, clic de stick droit pour le dual wield, Start pour pause/reprendre.
+- Clavier/souris : WASD pour déplacer, souris pour viser, clic pour tirer, R pour recharger, Shift pour courir, Ctrl pour l’escalade, T pour changer de compétence ou de sort du Magicien, Y pour lancer un sort du Magicien, E pour l’activer, 4/5/6 pour les nœuds exclusifs, 0 pour le prochain nœud, 7/8/9 pour l’arbre générique, K pour changer la qualité graphique.
+- Manette Windows : stick gauche pour déplacer, stick droit pour viser, A/RB/RT pour tirer, B pour recharger, X pour l’utilitaire, LB pour le couteau, LT pour le C4, L3 pour l’escalade, L3+R3 pour changer de compétence ou de sort du Magicien, bouton Y pour lancer un sort du Magicien, D-pad gauche+droite pour débloquer le prochain nœud exclusif, Back pour changer de mode, D-pad haut pour changer d’utilitaire, D-pad gauche/droite pour changer d’arme, clic de stick droit pour le dual wield, Start pour pause/reprendre.
 
 ## Validation
 
