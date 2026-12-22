@@ -3,26 +3,9 @@
 
   const canvas = document.getElementById('game');
   const ctx = canvas.getContext('2d');
-  const MAP = [
-    '################',
-    '#..............#',
-    '#..##......##..#',
-    '#..##......##..#',
-    '#..............#',
-    '#....####......#',
-    '#....#..#......#',
-    '#....#..#..##..#',
-    '#.......#..##..#',
-    '#..##...#......#',
-    '#..##..........#',
-    '#......####....#',
-    '#......#..#....#',
-    '#......#..#....#',
-    '#..............#',
-    '################'
-  ];
-  const SPAWNS = [[13.5, 2.5], [13.5, 13.5], [13.5, 7.5], [12.5, 9.5], [12.5, 5.5], [2.5, 13.5]];
   const FOV = Math.PI / 3;
+  let map = [];
+  let arena = null;
   const state = {
     posX: 2.5,
     posY: 2.5,
@@ -42,15 +25,25 @@
     message: '',
     messageTime: 0,
     spawnTimer: 0,
-    lastTime: 0
+    lastTime: 0,
+    arenaIndex: 0,
+    matchTime: 120,
+    eventTimer: 20,
+    eventActive: null,
+    eventTime: 0,
+    trapBoost: 0,
+    campCenterX: 2.5,
+    campCenterY: 2.5,
+    campTime: 0,
+    campWarned: false
   };
   let zBuffer = [];
   let audioContext = null;
   const gamepadState = { moveX: 0, moveY: 0, run: false, shootHeld: false, reloadHeld: false, startHeld: false };
 
   function isWallCell(x, y) {
-    if (y < 0 || y >= MAP.length || x < 0 || x >= MAP[0].length) return true;
-    return MAP[y][x] === '#';
+    if (!map.length || y < 0 || y >= map.length || x < 0 || x >= map[0].length) return true;
+    return map[y][x] !== '.';
   }
 
   function canMove(x, y, radius = 0.2) {
@@ -84,7 +77,7 @@
         const distance = side === 0
           ? (mapX - state.posX + (1 - stepX) / 2) / rayX
           : (mapY - state.posY + (1 - stepY) / 2) / rayY;
-        return { distance: Math.max(distance, 0.0001), side };
+        return { distance: Math.max(distance, 0.0001), side, cell: map[mapY][mapX] };
       }
     }
   }
@@ -113,31 +106,63 @@
     }
   }
 
-  function spawnWave() {
-    const count = Math.min(2 + state.wave, SPAWNS.length);
+  function loadArena(index) {
+    state.arenaIndex = ((index % ArenaSystem.count) + ArenaSystem.count) % ArenaSystem.count;
+    arena = ArenaSystem.generate(state.arenaIndex);
+    map = arena.map;
+    state.posX = arena.playerSpawn.x;
+    state.posY = arena.playerSpawn.y;
+    state.angle = 0;
+    state.health = 100;
+    state.ammo = 30;
+    state.wave = 1;
     state.enemies = [];
-    for (let i = 0; i < count; i += 1) {
-      const spawn = SPAWNS[i % SPAWNS.length];
-      state.enemies.push({ x: spawn[0], y: spawn[1], hp: 100, cooldown: 0 });
-    }
+    state.matchTime = 120;
+    state.eventTimer = 20;
+    state.eventActive = null;
+    state.eventTime = 0;
+    state.trapBoost = 0;
+    state.campCenterX = state.posX;
+    state.campCenterY = state.posY;
+    state.campTime = 0;
+    state.campWarned = false;
+    state.reloading = 0;
+    state.shootCooldown = 0;
     state.spawnTimer = 0;
+    spawnWave();
+    state.message = `Arène #${state.arenaIndex + 1}/${ArenaSystem.count}`;
+    state.messageTime = 2;
+  }
+
+  function nextArena() {
+    loadArena(state.arenaIndex + 1);
   }
 
   function resetGame() {
-    state.posX = 2.5;
-    state.posY = 2.5;
-    state.angle = Math.PI / 2;
-    state.health = 100;
-    state.ammo = 30;
     state.score = 0;
-    state.wave = 1;
-    state.reloading = 0;
-    state.shootCooldown = 0;
     state.gameOver = false;
     state.paused = false;
-    state.message = '';
-    state.messageTime = 0;
-    spawnWave();
+    loadArena(0);
+  }
+
+  function spawnEnemy() {
+    if (!arena || !arena.enemySpawns.length) return;
+    const spawn = arena.enemySpawns[Math.floor(Math.random() * arena.enemySpawns.length)];
+    state.enemies.push({ x: spawn.x, y: spawn.y, hp: 100, cooldown: 0 });
+  }
+
+  function spawnWave() {
+    if (!arena) return;
+    const count = Math.min(2 + state.wave, arena.enemySpawns.length);
+    for (let i = 0; i < count; i += 1) spawnEnemy();
+    state.spawnTimer = 0;
+  }
+
+  function endGame() {
+    state.health = 0;
+    state.gameOver = true;
+    state.paused = true;
+    document.exitPointerLock();
   }
 
   function tryMove(dx, dy) {
@@ -203,33 +228,6 @@
     tryMove(dx, dy);
   }
 
-  function updateEnemies(dt) {
-    for (const enemy of state.enemies) {
-      const dx = state.posX - enemy.x;
-      const dy = state.posY - enemy.y;
-      const distance = Math.hypot(dx, dy);
-      enemy.cooldown -= dt;
-      if (distance > 0.55) {
-        const speed = (0.7 + state.wave * 0.08) * dt;
-        const moveX = dx / distance * speed;
-        const moveY = dy / distance * speed;
-        if (canMove(enemy.x + moveX, enemy.y)) enemy.x += moveX;
-        if (canMove(enemy.x, enemy.y + moveY)) enemy.y += moveY;
-      }
-      if (distance < 0.75 && enemy.cooldown <= 0) {
-        state.health -= 10;
-        enemy.cooldown = 1;
-        playTone(90, 0.12, 'sawtooth');
-        if (state.health <= 0) {
-          state.health = 0;
-          state.gameOver = true;
-          state.paused = true;
-          document.exitPointerLock();
-        }
-      }
-    }
-  }
-
   function startReload() {
     if (state.reloading <= 0 && state.ammo < 30 && !state.gameOver) {
       state.reloading = 1.5;
@@ -275,8 +273,118 @@
     }
   }
 
+  function triggerEvent() {
+    const event = arena.event;
+    state.eventActive = event;
+    state.eventTime = 10;
+    if (event === 'pieges') {
+      state.trapBoost = 10;
+      state.message = 'Pièges activés !';
+    } else if (event === 'ennemis') {
+      spawnEnemy();
+      spawnEnemy();
+      state.message = 'Ennemis bonus !';
+    } else if (event === 'bonus') {
+      state.health = Math.min(100, state.health + 25);
+      state.ammo = 30;
+      state.message = 'Bonus : vie et munitions !';
+    } else {
+      state.message = 'Zone hostile : anti-campeur renforcé !';
+    }
+    state.messageTime = 2;
+  }
+
+  function updateTraps(dt) {
+    for (const trap of arena.traps) {
+      const distance = Math.hypot(state.posX - (trap.x + 0.5), state.posY - (trap.y + 0.5));
+      if (distance < 1.3) {
+        state.health -= (state.trapBoost > 0 ? 18 : 8) * dt;
+        if (state.health <= 0) endGame();
+      }
+    }
+    for (const enemy of state.enemies) {
+      for (const trap of arena.traps) {
+        if (Math.hypot(enemy.x - (trap.x + 0.5), enemy.y - (trap.y + 0.5)) < 1.1) enemy.hp -= 12 * dt;
+      }
+    }
+    state.enemies = state.enemies.filter(enemy => {
+      if (enemy.hp <= 0) {
+        state.score += 100;
+        return false;
+      }
+      return true;
+    });
+  }
+
+  function updateAntiCamp(dt) {
+    const distance = Math.hypot(state.posX - state.campCenterX, state.posY - state.campCenterY);
+    if (distance > 2) {
+      state.campCenterX = state.posX;
+      state.campCenterY = state.posY;
+      state.campTime = 0;
+      state.campWarned = false;
+      return;
+    }
+    state.campTime += dt;
+    if (state.campTime > 8) {
+      if (!state.campWarned) {
+        state.message = 'Anti-campeur : bouge !';
+        state.messageTime = 2;
+        state.campWarned = true;
+      }
+      state.health -= (state.eventActive === 'zone' ? 10 : 5) * dt;
+      if (state.campTime > 12) {
+        spawnEnemy();
+        state.message = 'Ennemi anti-campeur envoyé !';
+        state.messageTime = 2;
+        state.campTime = 0;
+        state.campWarned = false;
+        state.campCenterX = state.posX;
+        state.campCenterY = state.posY;
+      }
+      if (state.health <= 0) endGame();
+    }
+  }
+
+  function updateEnemies(dt) {
+    for (const enemy of state.enemies) {
+      const dx = state.posX - enemy.x;
+      const dy = state.posY - enemy.y;
+      const distance = Math.hypot(dx, dy);
+      enemy.cooldown -= dt;
+      if (distance > 0.55) {
+        const speed = (0.7 + state.wave * 0.08) * dt;
+        const moveX = dx / distance * speed;
+        const moveY = dy / distance * speed;
+        if (canMove(enemy.x + moveX, enemy.y)) enemy.x += moveX;
+        if (canMove(enemy.x, enemy.y + moveY)) enemy.y += moveY;
+      }
+      if (distance < 0.75 && enemy.cooldown <= 0) {
+        state.health -= 10;
+        enemy.cooldown = 1;
+        playTone(90, 0.12, 'sawtooth');
+        if (state.health <= 0) endGame();
+      }
+    }
+  }
+
   function update(dt) {
     if (state.paused || state.gameOver) return;
+    state.matchTime -= dt;
+    if (state.matchTime <= 0) {
+      nextArena();
+      return;
+    }
+    state.eventTimer -= dt;
+    if (state.eventTimer <= 0) {
+      triggerEvent();
+      state.eventTimer = 20;
+    }
+    if (state.eventTime > 0) {
+      state.eventTime -= dt;
+      if (state.eventTime <= 0) state.eventActive = null;
+    }
+    if (state.trapBoost > 0) state.trapBoost -= dt;
     state.shootCooldown = Math.max(0, state.shootCooldown - dt);
     state.muzzle = Math.max(0, state.muzzle - dt);
     state.recoil = Math.max(0, state.recoil - dt * 0.5);
@@ -287,13 +395,18 @@
     }
     updatePlayer(dt);
     updateEnemies(dt);
+    updateTraps(dt);
+    updateAntiCamp(dt);
     if (state.enemies.length === 0) {
       state.spawnTimer += dt;
       if (state.spawnTimer > 2) {
-        state.wave += 1;
-        spawnWave();
-        state.message = `Vague ${state.wave}`;
-        state.messageTime = 2;
+        if (state.wave >= 3) nextArena();
+        else {
+          state.wave += 1;
+          spawnWave();
+          state.message = `Vague ${state.wave}`;
+          state.messageTime = 2;
+        }
       }
     }
   }
@@ -340,7 +453,9 @@
       const hit = castRay(rayX, rayY);
       const lineHeight = height / hit.distance;
       const shade = Math.max(35, 150 - hit.distance * 18);
-      ctx.fillStyle = hit.side === 0 ? `rgb(${shade},${shade * 0.55},${shade * 0.35})` : `rgb(${shade * 0.7},${shade * 0.45},${shade * 0.3})`;
+      if (hit.cell === 'S') ctx.fillStyle = 'rgb(180,40,40)';
+      else if (hit.cell === 'F') ctx.fillStyle = 'rgb(220,120,30)';
+      else ctx.fillStyle = hit.side === 0 ? `rgb(${shade},${shade * 0.55},${shade * 0.35})` : `rgb(${shade * 0.7},${shade * 0.45},${shade * 0.3})`;
       ctx.fillRect(x, height / 2 - lineHeight / 2, 2, lineHeight);
       zBuffer[x] = hit.distance;
       zBuffer[Math.min(width - 1, x + 1)] = hit.distance;
@@ -369,13 +484,22 @@
     ctx.lineTo(width / 2, height / 2 + 10);
     ctx.stroke();
     ctx.textAlign = 'left';
-    ctx.font = '20px monospace';
+    ctx.font = '18px monospace';
     ctx.fillStyle = '#fff';
-    ctx.fillText(`Vie ${state.health}`, 16, 30);
-    ctx.fillText(`Mun ${state.ammo}/30`, 16, 58);
-    ctx.fillText(`Score ${state.score}`, 16, 86);
-    ctx.fillText(`Vague ${state.wave}`, 16, 114);
-    if (state.reloading > 0) ctx.fillText('RECHARGEMENT...', 16, 142);
+    ctx.fillText(`Arène ${state.arenaIndex + 1}/${ArenaSystem.count}`, 16, 28);
+    ctx.fillText(`Temps ${Math.ceil(state.matchTime)}s`, 16, 54);
+    ctx.fillText(`Vague ${state.wave}/3`, 16, 80);
+    ctx.fillText(`Vie ${state.health}`, 16, 106);
+    ctx.fillText(`Mun ${state.ammo}/30`, 16, 132);
+    ctx.fillText(`Score ${state.score}`, 16, 158);
+    const campPercent = Math.min(100, Math.floor(state.campTime / 12 * 100));
+    ctx.textAlign = 'right';
+    ctx.fillText(`Anti-campeur ${campPercent}%`, width - 16, 28);
+    if (state.eventActive) ctx.fillText(`Événement ${state.eventActive} ${Math.ceil(state.eventTime)}s`, width - 16, 54);
+    if (state.reloading > 0) {
+      ctx.textAlign = 'left';
+      ctx.fillText('RECHARGEMENT...', 16, 184);
+    }
     if (state.messageTime > 0) {
       ctx.textAlign = 'center';
       ctx.fillStyle = '#ffd34d';
@@ -446,6 +570,7 @@
   }
 
   resize();
-  spawnWave();
+  loadArena(0);
+  state.paused = true;
   requestAnimationFrame(frame);
 })();
