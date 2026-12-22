@@ -1801,7 +1801,7 @@
       ctx.textAlign = 'center';
       ctx.fillStyle = '#ff2bd6';
       ctx.font = '36px monospace';
-      ctx.fillText(state.gameOver ? 'FIN DE PARTIE' : 'POOL CYBERPUNK FPS', width / 2, height / 2 - 20);
+      ctx.fillText(state.gameOver ? 'FIN DE PARTIE' : 'batle racoon duty x3d', width / 2, height / 2 - 20);
       ctx.fillStyle = '#00f0ff';
       ctx.font = '20px monospace';
       ctx.fillText(state.gameOver ? 'Clique pour rejouer' : 'Clique pour jouer ou reprendre', width / 2, height / 2 + 25);

@@ -1,4 +1,4 @@
-# pool
+# batle racoon duty x3d
 
 Modèle 3D et animations dans `pool.glb`. Répliques comiques dans `pool_dialogues.srt`.
 
