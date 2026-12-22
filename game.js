@@ -38,7 +38,8 @@
     campCenterX: 2.5,
     campCenterY: 2.5,
     campTime: 0,
-    campWarned: false
+    campWarned: false,
+    antiCheatLock: false
   };
   let zBuffer = [];
   let audioContext = null;
@@ -176,6 +177,8 @@
     state.score = 0;
     state.gameOver = false;
     state.paused = false;
+    state.antiCheatLock = false;
+    AntiCheat.reset();
     loadArena(0);
   }
 
@@ -224,6 +227,11 @@
       gamepadState.reloadHeld = false;
       gamepadState.startHeld = false;
       gamepadState.modeHeld = false;
+      return;
+    }
+    if (!AntiCheat.validateGamepad(pad)) {
+      gamepadState.moveX = 0;
+      gamepadState.moveY = 0;
       return;
     }
     const deadzone = 0.18;
@@ -295,6 +303,7 @@
     playTone(140, 0.06, 'square');
     let target = null;
     let targetDistance = Infinity;
+    let targetPerfectAim = false;
     for (const enemy of state.enemies) {
       const dx = enemy.x - state.posX;
       const dy = enemy.y - state.posY;
@@ -305,6 +314,7 @@
         if (wall.distance > distance) {
           target = enemy;
           targetDistance = distance;
+          targetPerfectAim = difference < 0.005;
         }
       }
     }
@@ -318,6 +328,7 @@
         state.messageTime = 1.5;
       }
     }
+    AntiCheat.registerShot(Boolean(target), targetPerfectAim);
   }
 
   function triggerEvent() {
@@ -417,6 +428,14 @@
 
   function update(dt) {
     if (state.paused || state.gameOver) return;
+    if (AntiCheat.decide() && !state.antiCheatLock) {
+      state.antiCheatLock = true;
+      state.paused = true;
+      state.message = 'Anti-triche : suspicion détectée';
+      state.messageTime = 3;
+      document.exitPointerLock();
+      return;
+    }
     state.matchTime -= dt;
     if (state.matchTime <= 0) {
       nextArena();
@@ -456,7 +475,13 @@
       state.reloading -= dt;
       if (state.reloading <= 0) state.ammo = 30;
     }
+    const previousX = state.posX;
+    const previousY = state.posY;
     updatePlayer(dt);
+    if (!AntiCheat.validateMovement(Math.hypot(state.posX - previousX, state.posY - previousY))) {
+      state.posX = previousX;
+      state.posY = previousY;
+    }
     updateEnemies(dt);
     updateTraps(dt);
     updateAntiCamp(dt);
@@ -560,6 +585,7 @@
     ctx.fillText(`Anti-campeur ${campPercent}%`, width - 16, 28);
     if (state.eventActive) ctx.fillText(`Événement ${state.eventActive} ${Math.ceil(state.eventTime)}s`, width - 16, 54);
     ctx.fillText(`Mode ${state.mode}`, width - 16, 80);
+    ctx.fillText(`Anti-triche ${AntiCheat.getSuspicion()}%`, width - 16, 106);
     if (state.reloading > 0) {
       ctx.textAlign = 'left';
       ctx.fillText('RECHARGEMENT...', 16, 184);
@@ -586,7 +612,15 @@
     canvas.height = window.innerHeight;
   }
 
-  canvas.addEventListener('click', () => {
+  canvas.addEventListener('click', event => {
+    if (!AntiCheat.validateEvent(event)) return;
+    if (state.antiCheatLock) {
+      AntiCheat.reset();
+      state.antiCheatLock = false;
+      state.paused = false;
+      canvas.requestPointerLock();
+      return;
+    }
     if (state.gameOver) {
       resetGame();
       canvas.requestPointerLock();
@@ -605,10 +639,12 @@
   });
 
   document.addEventListener('mousemove', event => {
+    if (!AntiCheat.validateEvent(event)) return;
     if (document.pointerLockElement === canvas) state.angle += event.movementX * 0.002;
   });
 
   window.addEventListener('keydown', event => {
+    if (!AntiCheat.validateEvent(event)) return;
     const key = event.key.toLowerCase();
     state.keys[key] = true;
     if (key === 'r') startReload();
@@ -620,6 +656,7 @@
   });
 
   window.addEventListener('keyup', event => {
+    if (!AntiCheat.validateEvent(event)) return;
     state.keys[event.key.toLowerCase()] = false;
   });
 
@@ -635,6 +672,7 @@
   }
 
   resize();
+  AntiCheat.reset();
   loadArena(0);
   state.paused = true;
   requestAnimationFrame(frame);

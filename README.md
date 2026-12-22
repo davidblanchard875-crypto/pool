@@ -8,6 +8,7 @@ Ouvrir `index.html` dans un navigateur Windows, sans build ni dépendance extern
 
 - 12 000 arènes générées procéduralement, petites ou grandes.
 - Mode Mutation (touche M ou bouton Y de la manette) : arènes qui se modifient toutes les 6 secondes et monstres plus rapides et résistants.
+- Anti-triche côté client : événements scriptés ignorés, vitesse et précision suspectes détectées, manette standard validée. La protection complète contre wallhack/Cronus nécessite un serveur autoritaire.
 - Pièges muraux, événements périodiques et rounds limités à 2 minutes ou 3 vagues.
 - Système anti-campeur : avertissement après 8 secondes immobile, puis dégâts et envoi d’un ennemi après 12 secondes.
 
