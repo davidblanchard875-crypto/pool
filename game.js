@@ -103,7 +103,9 @@
     dualWield: false,
     utility: 'pulse',
     fireZones: [],
-    activeC4: []
+    activeC4: [],
+    debris: [],
+    demolitionFlash: 0
   };
   let zBuffer = [];
   let audioContext = null;
@@ -138,6 +140,63 @@
       !isWallCell(Math.floor(x + radius), Math.floor(y - radius)) &&
       !isWallCell(Math.floor(x - radius), Math.floor(y + radius)) &&
       !isWallCell(Math.floor(x + radius), Math.floor(y + radius));
+  }
+
+  function spawnDebris(x, y, count = 14) {
+    for (let i = 0; i < count; i += 1) {
+      const life = 0.45 + Math.random() * 0.45;
+      state.debris.push({
+        x,
+        y,
+        z: 0.15 + Math.random() * 0.65,
+        vx: (Math.random() - 0.5) * 2.5,
+        vy: (Math.random() - 0.5) * 2.5,
+        vz: 1 + Math.random() * 2,
+        life,
+        maxLife: life,
+        color: i % 3 === 0 ? '#ffd34d' : i % 3 === 1 ? '#ff2bd6' : '#00f0ff',
+        size: 0.025 + Math.random() * 0.035
+      });
+    }
+  }
+
+  function updateDebris(dt) {
+    state.demolitionFlash = Math.max(0, state.demolitionFlash - dt);
+    const remaining = [];
+    for (const particle of state.debris) {
+      particle.life -= dt;
+      if (particle.life <= 0) continue;
+      particle.x += particle.vx * dt;
+      particle.y += particle.vy * dt;
+      particle.z += particle.vz * dt;
+      particle.vz -= 5 * dt;
+      if (particle.z < 0) {
+        particle.z = 0;
+        particle.vz = Math.abs(particle.vz) * 0.35;
+      }
+      remaining.push(particle);
+    }
+    state.debris = remaining;
+  }
+
+  function destroyDecor() {
+    if (!map.length) return 0;
+    const dirX = Math.cos(state.angle);
+    const dirY = Math.sin(state.angle);
+    let destroyed = 0;
+    for (let distance = 0.5; distance <= 4; distance += 0.25) {
+      const x = Math.floor(state.posX + dirX * distance);
+      const y = Math.floor(state.posY + dirY * distance);
+      if (x <= 0 || y <= 0 || x >= map[0].length - 1 || y >= map.length - 1) break;
+      const cell = map[y][x];
+      if (cell === '#') break;
+      if (cell !== 'D') continue;
+      map[y][x] = '.';
+      spawnDebris(x + 0.5, y + 0.5);
+      destroyed += 1;
+    }
+    if (!destroyed) spawnDebris(state.posX + dirX * 1.5, state.posY + dirY * 1.5, 5);
+    return destroyed;
   }
 
   function castRay(rayX, rayY) {
@@ -260,6 +319,8 @@
     state.activeGrenades = [];
     state.fireZones = [];
     state.activeC4 = [];
+    state.debris = [];
+    state.demolitionFlash = 0;
     state.abilityCooldown = 0;
     state.abilityActive = 0;
     state.synergyActive = 0;
@@ -1063,8 +1124,12 @@
       }
       state.message = 'Masque Ironique : bouclier !';
     } else {
+      const destroyed = destroyDecor();
       state.health = Math.min(maxHealth(), state.health + 25);
-      state.message = 'Soin Pool activé !';
+      state.demolitionFlash = 0.3;
+      state.message = destroyed
+        ? `Opérateur POOL : ${destroyed} bloc${destroyed > 1 ? 's' : ''} détruit${destroyed > 1 ? 's' : ''} !`
+        : 'Opérateur POOL : onde de démolition !';
     }
     state.messageTime = 2;
     if (state.ally && Math.hypot(state.ally.x - state.posX, state.ally.y - state.posY) < 5) {
@@ -1357,6 +1422,7 @@
     }
     if (state.trapBoost > 0) state.trapBoost -= dt;
     state.blackoutTimer = Math.max(0, state.blackoutTimer - dt);
+    updateDebris(dt);
     if (state.mode === 'mutation') {
       state.mutationTimer -= dt;
       if (state.mutationTimer <= 0) {
@@ -1454,6 +1520,24 @@
     ctx.fillRect(screenX - size * 0.22, top - size * 0.08, size * 0.44 * Math.max(0, enemy.hp / 100), 4);
   }
 
+  function drawDebris(particle, dirX, dirY, planeX, planeY) {
+    const spriteX = particle.x - state.posX;
+    const spriteY = particle.y - state.posY;
+    const inverseDeterminant = 1 / (planeX * dirY - dirX * planeY);
+    const transformX = inverseDeterminant * (dirY * spriteX - dirX * spriteY);
+    const transformY = inverseDeterminant * (-planeY * spriteX + planeX * spriteY);
+    if (transformY <= 0.1) return;
+    const screenX = canvas.width / 2 * (1 + transformX / transformY);
+    const screenY = canvas.height / 2 - particle.z * canvas.height / transformY;
+    const size = Math.max(1, canvas.height / transformY * particle.size);
+    const column = Math.max(0, Math.min(canvas.width - 1, Math.floor(screenX)));
+    if (transformY > zBuffer[column]) return;
+    ctx.globalAlpha = Math.max(0, particle.life / particle.maxLife);
+    ctx.fillStyle = particle.color;
+    ctx.fillRect(screenX - size / 2, screenY - size / 2, size, size);
+    ctx.globalAlpha = 1;
+  }
+
   function drawMarker(x, y, color, label, dirX, dirY, planeX, planeY) {
     const spriteX = x - state.posX;
     const spriteY = y - state.posY;
@@ -1513,9 +1597,10 @@
       const shade = Math.max(35, 150 - hit.distance * 18);
       if (hit.cell === 'S') ctx.fillStyle = 'rgb(120,20,40)';
       else if (hit.cell === 'F') ctx.fillStyle = 'rgb(140,70,20)';
+      else if (hit.cell === 'D') ctx.fillStyle = `rgb(${shade * 0.45},${shade * 0.2},${shade * 0.55})`;
       else ctx.fillStyle = hit.side === 0 ? `rgb(${shade * 0.25},${shade * 0.15},${shade * 0.45})` : `rgb(${shade * 0.15},${shade * 0.25},${shade * 0.5})`;
       ctx.fillRect(x, height / 2 - lineHeight / 2, 2, lineHeight);
-      ctx.strokeStyle = hit.cell === 'S' ? '#ff2b2b' : hit.cell === 'F' ? '#ff8a2b' : hit.side === 0 ? '#ff2bd6' : '#00f0ff';
+      ctx.strokeStyle = hit.cell === 'S' ? '#ff2b2b' : hit.cell === 'F' ? '#ff8a2b' : hit.cell === 'D' ? '#ffd34d' : hit.side === 0 ? '#ff2bd6' : '#00f0ff';
       ctx.shadowColor = ctx.strokeStyle;
       ctx.shadowBlur = 8;
       ctx.lineWidth = 2;
@@ -1533,6 +1618,7 @@
       return Math.hypot(b.x - state.posX, b.y - state.posY) - Math.hypot(a.x - state.posX, a.y - state.posY);
     });
     for (const enemy of enemies) drawEnemy(enemy, dirX, dirY, planeX, planeY);
+    for (const particle of state.debris) drawDebris(particle, dirX, dirY, planeX, planeY);
     if (state.objective) {
       const label = state.gameMode === 'capture' ? `CAP ${Math.floor(state.objective.progress)}%` : 'EXT';
       drawMarker(state.objective.x, state.objective.y, '#4dff88', label, dirX, dirY, planeX, planeY);
@@ -1560,6 +1646,10 @@
     }
     ctx.fillStyle = 'rgba(0,0,0,0.06)';
     for (let y = 0; y < height; y += 4) ctx.fillRect(0, y, width, 1);
+    if (state.demolitionFlash > 0) {
+      ctx.fillStyle = `rgba(0,240,255,${state.demolitionFlash * 0.5})`;
+      ctx.fillRect(0, 0, width, height);
+    }
     const gunY = height - 90 + state.recoil * 120;
     const gunPositions = state.dualWield ? [width / 2 - 60, width / 2 + 60] : [width / 2];
     for (const gunX of gunPositions) {
@@ -1618,7 +1708,7 @@
     ctx.fillText(`Comp ${state.skillPoints} · Rép ${state.reputation} · Mat ${state.materials}`, width - 16, 236);
     ctx.fillText(`V${state.skills.vitality} D${state.skills.damage} C${state.skills.cooldown}`, width - 16, 262);
     if (state.synergyActive > 0) ctx.fillText(`Synergie ${Math.ceil(state.synergyActive)}s`, width - 16, 132);
-    ctx.fillText(`Capacité ${state.abilityCooldown > 0 ? Math.ceil(state.abilityCooldown) + 's' : 'PRÊTE'}`, width - 16, 158);
+    ctx.fillText(`${state.character === 'pool' ? 'Opérateur' : 'Capacité'} ${state.abilityCooldown > 0 ? Math.ceil(state.abilityCooldown) + 's' : 'PRÊTE'}`, width - 16, 158);
     if (state.reloading > 0) {
       ctx.textAlign = 'left';
       ctx.fillText('RECHARGEMENT...', 16, 236);

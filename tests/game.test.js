@@ -10,6 +10,23 @@ function enemyAtPlayer(state, type = 'soldier') {
   return { x: state.posX, y: state.posY, hp: 100, cooldown: 0, type, speed: 0, damage: 30 };
 }
 
+function prepareOperator(api) {
+  const { state } = api;
+  state.character = 'pool';
+  state.paused = false;
+  state.gameOver = false;
+  state.abilityCooldown = 0;
+  state.ally = null;
+  state.angle = 0;
+  state.posX = 1.5;
+  state.posY = 1.5;
+  state.debris = [];
+  state.demolitionFlash = 0;
+  const arena = api.getArena();
+  arena.map[1][2] = '.';
+  return arena;
+}
+
 test('resetGame restaure un état neuf', () => {
   const { api } = createGame();
   const { state } = api;
@@ -25,6 +42,35 @@ test('resetGame restaure un état neuf', () => {
   assert.equal(state.reputation, 0);
   assert.equal(state.faction, 'nexus');
   assert.equal(state.health, 100);
+});
+
+test('les arènes contiennent des blocs destructibles', () => {
+  const { api } = createGame();
+  assert.ok(api.getArena().map.some(row => row.includes('D')));
+});
+
+test('POOL détruit les blocs D et crée des effets', () => {
+  const { api } = createGame();
+  const arena = prepareOperator(api);
+  arena.map[1][3] = 'D';
+  api.useAbility();
+  assert.equal(arena.map[1][3], '.');
+  assert.ok(api.state.debris.length >= 14);
+  assert.ok(api.state.demolitionFlash > 0);
+  assert.match(api.state.message, /Opérateur POOL/);
+  const particle = api.state.debris[0];
+  const life = particle.life;
+  api.updateDebris(0.1);
+  assert.ok(particle.life < life);
+  api.render();
+});
+
+test('les murs solides ne sont pas détruits', () => {
+  const { api } = createGame();
+  const arena = prepareOperator(api);
+  arena.map[1][3] = '#';
+  api.useAbility();
+  assert.equal(arena.map[1][3], '#');
 });
 
 test('les actions clavier sont ignorées en pause', () => {

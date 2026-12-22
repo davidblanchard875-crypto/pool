@@ -67,7 +67,7 @@ function createGame() {
   for (const file of ['anticheat.js', 'arenas.js', 'weapons.js']) runScript(context, file);
   const source = expose(
     fs.readFileSync(path.join(root, 'game.js'), 'utf8'),
-    'state, resetGame, maxHealth, spawnBoss, useAbility, explodeAt, updateTraps, updateLoot, update, updateGrenades, updateEnemies, fireSingle, updateGamepad, getArena: () => arena'
+    'state, resetGame, maxHealth, spawnBoss, useAbility, explodeAt, updateTraps, updateLoot, update, updateGrenades, updateEnemies, fireSingle, updateGamepad, updateDebris, render, getArena: () => arena'
   );
   vm.runInContext(source, context, { filename: 'game.js' });
   return { api: context.__test, listeners, context };

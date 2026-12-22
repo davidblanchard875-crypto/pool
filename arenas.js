@@ -30,8 +30,8 @@ const ArenaSystem = (() => {
     for (let i = 0; i < wallCount; i += 1) {
       const x = 1 + Math.floor(rand() * (size - 2));
       const y = 1 + Math.floor(rand() * (size - 2));
-      grid[y][x] = '#';
-      if (rand() < 0.3 && x + 1 < size - 1) grid[y][x + 1] = '#';
+      grid[y][x] = rand() < 0.2 ? 'D' : '#';
+      if (rand() < 0.3 && x + 1 < size - 1) grid[y][x + 1] = rand() < 0.2 ? 'D' : '#';
     }
     const startX = 1;
     const startY = 1;
@@ -48,6 +48,12 @@ const ArenaSystem = (() => {
       if (Math.abs(x - startX) < 2 && Math.abs(y - startY) < 2) continue;
       grid[y][x] = rand() < 0.5 ? 'S' : 'F';
       traps.push({ x, y, type: grid[y][x] });
+    }
+    const demolitionX = startX + 2;
+    const demolitionY = startY;
+    grid[demolitionY][demolitionX] = 'D';
+    for (let i = traps.length - 1; i >= 0; i -= 1) {
+      if (traps[i].x === demolitionX && traps[i].y === demolitionY) traps.splice(i, 1);
     }
     const reachable = [];
     const queue = [[startX, startY]];
