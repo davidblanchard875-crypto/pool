@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>batle racoon duty x3d</title>
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: #090014; color: #fff; font-family: monospace; }
+canvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
+#help { position: fixed; left: 12px; bottom: 12px; background: #000a; padding: 8px; font-size: 14px; pointer-events: none; }
+#character-select { position: fixed; inset: 0; background: #090014ee; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 10; overflow: auto; padding: 20px; box-sizing: border-box; }
+#character-select h1 { color: #ff2bd6; text-shadow: 0 0 18px #ff2bd6; }
+#character-select .cards { display: flex; flex-wrap: wrap; gap: 20px; justify-content: center; }
+.character-card { width: 220px; background: #111a; border: 2px solid #00f0ff; color: #fff; padding: 10px; cursor: pointer; font-family: monospace; }
+.character-card img { display: block; width: 100%; height: 240px; object-fit: cover; }
+.character-card strong { display: block; padding: 10px 4px 4px; color: #ff2bd6; }
+.character-card span { display: block; padding: 0 4px 8px; color: #00f0ff; font-size: 12px; }
+.character-card.selected { border-color: #ff2bd6; box-shadow: 0 0 22px #ff2bd6; }
+#hud-character { position: fixed; left: 16px; bottom: 64px; display: none; align-items: center; gap: 10px; background: #000a; padding: 6px; pointer-events: none; }
+#hud-portrait { width: 64px; height: 64px; object-fit: cover; border: 2px solid #00f0ff; }
+#hud-character-name { color: #ff2bd6; font-size: 16px; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud-character">
+  <img id="hud-portrait" alt="Portrait du personnage">
+  <span id="hud-character-name"></span>
+</div>
+<div id="character-select">
+  <h1>CHOISIS TON PERSO</h1>
+  <div class="cards">
+    <button class="character-card" data-character="gwaenosaure">
+      <img src="characters/gwaenosaure.png" alt="Gwaenosaure">
+      <strong>1. Gwaenosaure</strong>
+      <span>Rapide · 80 PV · +10% dégâts</span>
+    </button>
+    <button class="character-card" data-character="the-ironic-mask">
+      <img src="characters/the-ironic-mask.jpg" alt="The Ironic Mask">
+      <strong>2. The Ironic Mask</strong>
+      <span>Tank · 120 PV · +25% dégâts</span>
+    </button>
+    <button class="character-card" data-character="pool">
+      <img src="characters/pool.png" alt="POOL">
+      <strong>3. POOL</strong>
+      <span>Opérateur · 100 PV · démolition + soin</span>
+    </button>
+    <button class="character-card" data-character="ghost">
+      <img src="characters/ghost.svg" alt="Fantôme">
+      <strong>4. Fantôme</strong>
+      <span>Téléportation · 90 PV · traverse les murs</span>
+    </button>
+    <button class="character-card" data-character="magician">
+      <img src="characters/magician.svg" alt="Magicien">
+      <strong>5. Magicien</strong>
+      <span>Grimoire 10¹³ · types, puissance et rareté</span>
+    </button>
+  </div>
+  <a href="pvp.html" style="color:#00f0ff;margin-top:20px">Duel local PvP</a>
+</div>
+<div id="help">WASD/souris ou manette · Ctrl/L3 escalade · T/L3+R3 compétence ou sort · U tri du grimoire · Y/Y bouton sort du Magicien · E activer · 4/5/6/0 arbre perso · F/clic stick droit dual wield · G/H utilitaire · C C4 · Tab mode · P persos · K graphisme<br>A/RT tirer · B recharger · X utilitaire · LT C4 · D-pad bas capacité · D-pad G+D nœud exclusif · Start pause</div>
+<script src="anticheat.js"></script>
+<script src="arenas.js"></script>
+<script src="weapons.js"></script>
+<script src="ai.js"></script>
+<script src="game-ai.js"></script>
+<script src="spells.js"></script>
+<script src="abilities.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

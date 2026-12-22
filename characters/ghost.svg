@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="220" height="240" viewBox="0 0 220 240">
+  <defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#090014"/><stop offset="1" stop-color="#163b65"/></linearGradient><linearGradient id="body" x2="0" y2="1"><stop stop-color="#e8fbff"/><stop offset="1" stop-color="#69d9ff"/></linearGradient></defs>
+  <rect width="220" height="240" fill="url(#bg)"/>
+  <circle cx="110" cy="82" r="52" fill="#00f0ff" opacity=".18"/>
+  <path d="M55 210V105C55 45 165 45 165 105v105l-22-18-22 18-22-18-22 18-22-18z" fill="url(#body)" stroke="#00f0ff" stroke-width="4"/>
+  <ellipse cx="88" cy="100" rx="10" ry="16" fill="#17233d"/><ellipse cx="132" cy="100" rx="10" ry="16" fill="#17233d"/>
+  <path d="M92 140q18 14 36 0" fill="none" stroke="#17233d" stroke-width="5" stroke-linecap="round"/>
+  <text x="110" y="232" text-anchor="middle" fill="#00f0ff" font-family="monospace" font-size="14">FANTÔME</text>
+</svg>
