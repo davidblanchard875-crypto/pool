@@ -77,6 +77,7 @@
     utilityHeld: false,
     c4Held: false
   };
+  const rainDrops = Array.from({ length: 80 }, () => ({ x: Math.random(), y: Math.random(), speed: 0.0005 + Math.random() * 0.001 }));
 
   function isWallCell(x, y) {
     if (!map.length || y < 0 || y >= map.length || x < 0 || x >= map[0].length) return true;
@@ -997,10 +998,25 @@
     const dirY = Math.sin(state.angle);
     const planeX = -dirY * Math.tan(FOV / 2);
     const planeY = dirX * Math.tan(FOV / 2);
-    ctx.fillStyle = '#26303d';
+    ctx.fillStyle = '#090014';
     ctx.fillRect(0, 0, width, height / 2);
-    ctx.fillStyle = '#17191d';
+    ctx.fillStyle = '#05010d';
     ctx.fillRect(0, height / 2, width, height / 2);
+    ctx.strokeStyle = 'rgba(0,240,255,0.12)';
+    ctx.lineWidth = 1;
+    for (let i = 1; i <= 8; i += 1) {
+      const y = height / 2 + height / 2 * (i / 8);
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(width, y);
+      ctx.stroke();
+    }
+    for (let i = -8; i <= 8; i += 1) {
+      ctx.beginPath();
+      ctx.moveTo(width / 2 + i * 20, height / 2);
+      ctx.lineTo(width / 2 + i * 120, height);
+      ctx.stroke();
+    }
     zBuffer = new Array(width).fill(Infinity);
     for (let x = 0; x < width; x += 2) {
       const cameraX = 2 * x / width - 1;
@@ -1009,10 +1025,21 @@
       const hit = castRay(rayX, rayY);
       const lineHeight = height / hit.distance;
       const shade = Math.max(35, 150 - hit.distance * 18);
-      if (hit.cell === 'S') ctx.fillStyle = 'rgb(180,40,40)';
-      else if (hit.cell === 'F') ctx.fillStyle = 'rgb(220,120,30)';
-      else ctx.fillStyle = hit.side === 0 ? `rgb(${shade},${shade * 0.55},${shade * 0.35})` : `rgb(${shade * 0.7},${shade * 0.45},${shade * 0.3})`;
+      if (hit.cell === 'S') ctx.fillStyle = 'rgb(120,20,40)';
+      else if (hit.cell === 'F') ctx.fillStyle = 'rgb(140,70,20)';
+      else ctx.fillStyle = hit.side === 0 ? `rgb(${shade * 0.25},${shade * 0.15},${shade * 0.45})` : `rgb(${shade * 0.15},${shade * 0.25},${shade * 0.5})`;
       ctx.fillRect(x, height / 2 - lineHeight / 2, 2, lineHeight);
+      ctx.strokeStyle = hit.cell === 'S' ? '#ff2b2b' : hit.cell === 'F' ? '#ff8a2b' : hit.side === 0 ? '#ff2bd6' : '#00f0ff';
+      ctx.shadowColor = ctx.strokeStyle;
+      ctx.shadowBlur = 8;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x, height / 2 - lineHeight / 2);
+      ctx.lineTo(x + 2, height / 2 - lineHeight / 2);
+      ctx.moveTo(x, height / 2 + lineHeight / 2);
+      ctx.lineTo(x + 2, height / 2 + lineHeight / 2);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
       zBuffer[x] = hit.distance;
       zBuffer[Math.min(width - 1, x + 1)] = hit.distance;
     }
@@ -1028,6 +1055,19 @@
     for (const grenade of state.activeGrenades) drawMarker(grenade.x, grenade.y, '#ffd34d', '', dirX, dirY, planeX, planeY);
     for (const zone of state.fireZones) drawMarker(zone.x, zone.y, '#ff6b2b', 'FEU', dirX, dirY, planeX, planeY);
     for (const c4 of state.activeC4) drawMarker(c4.x, c4.y, '#ff3b3b', 'C4', dirX, dirY, planeX, planeY);
+    const now = performance.now();
+    ctx.strokeStyle = 'rgba(0,200,255,0.18)';
+    ctx.lineWidth = 1;
+    for (const drop of rainDrops) {
+      const y = ((drop.y + now * drop.speed) % 1) * height;
+      const x = drop.x * width + y * 0.15;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x - 4, y + 14);
+      ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(0,0,0,0.06)';
+    for (let y = 0; y < height; y += 4) ctx.fillRect(0, y, width, 1);
     const gunY = height - 90 + state.recoil * 120;
     const gunPositions = state.dualWield ? [width / 2 - 60, width / 2 + 60] : [width / 2];
     for (const gunX of gunPositions) {
@@ -1044,7 +1084,7 @@
         ctx.fill();
       }
     }
-    ctx.strokeStyle = '#fff';
+    ctx.strokeStyle = '#00f0ff';
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(width / 2 - 10, height / 2);
@@ -1062,7 +1102,7 @@
       : `Mun ${ammo}/${weapon.ammo}`;
     ctx.textAlign = 'left';
     ctx.font = '18px monospace';
-    ctx.fillStyle = '#fff';
+    ctx.fillStyle = '#00f0ff';
     ctx.fillText(`Arène ${state.arenaIndex + 1}/${ArenaSystem.count}`, 16, 28);
     ctx.fillText(`Temps ${Math.ceil(state.matchTime)}s`, 16, 54);
     ctx.fillText(`Jeu ${state.gameMode} · ${state.mode}`, 16, 80);
@@ -1082,16 +1122,17 @@
     }
     if (state.messageTime > 0) {
       ctx.textAlign = 'center';
-      ctx.fillStyle = '#ffd34d';
+      ctx.fillStyle = '#ff2bd6';
       ctx.fillText(state.message, width / 2, 60);
     }
     if (state.paused || state.gameOver) {
       ctx.fillStyle = 'rgba(0,0,0,0.65)';
       ctx.fillRect(0, 0, width, height);
       ctx.textAlign = 'center';
-      ctx.fillStyle = '#fff';
+      ctx.fillStyle = '#ff2bd6';
       ctx.font = '36px monospace';
-      ctx.fillText(state.gameOver ? 'GAME OVER' : 'POOL FPS', width / 2, height / 2 - 20);
+      ctx.fillText(state.gameOver ? 'GAME OVER' : 'POOL CYBERPUNK FPS', width / 2, height / 2 - 20);
+      ctx.fillStyle = '#00f0ff';
       ctx.font = '20px monospace';
       ctx.fillText(state.gameOver ? 'Clique pour rejouer' : 'Clique pour jouer ou reprendre', width / 2, height / 2 + 25);
     }

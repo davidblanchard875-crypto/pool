@@ -6,6 +6,8 @@ Modèle 3D et animations dans `pool.glb`. Répliques comiques dans `pool_dialogu
 
 Ouvrir `index.html` dans un navigateur Windows, sans build ni dépendance externe. Prototype 2,5D inspiré de Call of Duty.
 
+- Style visuel cyberpunk néon inspiré de Cyberpunk 2077 4K ray tracing : reflets au sol, brume, pluie et HUD néon. C’est une approximation, pas un moteur ray tracing.
+
 - 12 000 arènes générées procéduralement, petites ou grandes.
 - Mode Mutation (touche M ou bouton Y) : arènes modifiées toutes les 6 secondes et monstres plus rapides et résistants.
 - Anti-triche côté client : événements scriptés ignorés, vitesse et précision suspectes détectées, manette standard validée. La protection complète contre wallhack/Cronus nécessite un serveur autoritaire.
