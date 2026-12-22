@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>POOL FPS Prototype</title>
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: #111; color: #fff; font-family: monospace; }
+canvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
+#help { position: fixed; left: 12px; bottom: 12px; background: #000a; padding: 8px; font-size: 14px; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="help">WASD/souris ou manette · A/RT tirer · B recharger · Start pause<br>Stick gauche déplacer · Stick droit viser · Clic gauche course</div>
+<script src="game.js"></script>
+</body>
+</html>
