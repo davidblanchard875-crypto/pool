@@ -44,6 +44,32 @@ test('resetGame restaure un état neuf', () => {
   assert.equal(state.health, 100);
 });
 
+test('l’IA du coéquipier évolue entre les arènes', () => {
+  const { api } = createGame();
+  const { state } = api;
+  state.allyKills = 4;
+  state.health = 20;
+  state.campTime = 10;
+  state.roundShots = 10;
+  state.roundHits = 5;
+  const generation = state.allyAI.generation;
+  api.nextArena();
+  assert.equal(state.allyAI.generation, generation + 1);
+  assert.equal(state.allyAI.history.length, 1);
+  assert.match(state.message, /IA G/);
+});
+
+test('l’IA adapte le rôle du coéquipier pendant le round', () => {
+  const { api } = createGame();
+  const { state } = api;
+  state.allyAI.memory.health = 0.2;
+  state.ally.role = 'dps';
+  state.allyObservationTimer = 999;
+  state.allyRoleTimer = 0;
+  api.updateAbility(0.016);
+  assert.equal(state.ally.role, 'healer');
+});
+
 test('les arènes contiennent des blocs destructibles', () => {
   const { api } = createGame();
   assert.ok(api.getArena().map.some(row => row.includes('D')));

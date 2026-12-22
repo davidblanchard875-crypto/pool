@@ -84,6 +84,10 @@
     blackoutTimer: 0,
     weaponStats: {},
     ally: null,
+    allyAI: null,
+    allyKills: 0,
+    allyObservationTimer: 0,
+    allyRoleTimer: 0,
     allyTraitorTimer: 30,
     loot: [],
     matchLootTimer: 25,
@@ -284,6 +288,21 @@
     checkUnlocks();
   }
 
+  function getPlayerObservation() {
+    const distances = state.enemies.map(enemy => Math.hypot(enemy.x - state.posX, enemy.y - state.posY));
+    const range = distances.length ? distances.reduce((total, value) => total + value, 0) / distances.length : 3;
+    return {
+      range,
+      accuracy: state.roundShots ? state.roundHits / state.roundShots : 0.5,
+      camping: Math.min(1, state.campTime / 12),
+      health: state.health / Math.max(1, maxHealth())
+    };
+  }
+
+  function getAllyOutcome() {
+    return { ...getPlayerObservation(), kills: state.allyKills };
+  }
+
   function loadArena(index) {
     state.arenaIndex = ((index % ArenaSystem.count) + ArenaSystem.count) % ArenaSystem.count;
     arena = ArenaSystem.generate(state.arenaIndex);
@@ -336,13 +355,19 @@
     const characterIndex = CHARACTER_ORDER.indexOf(state.character);
     const allyId = CHARACTER_ORDER[(characterIndex + 1) % CHARACTER_ORDER.length];
     const allyRoles = { gwaenosaure: 'dps', 'the-ironic-mask': 'tank', pool: 'healer' };
-    state.ally = { id: allyId, role: allyRoles[allyId], x: state.posX + 1, y: state.posY, cooldown: 0 };
+    if (!state.allyAI || state.allyAI.id !== allyId) {
+      state.allyAI = EvolutionaryAI.createProfile(allyId, allyRoles[allyId]);
+    }
+    state.ally = { id: allyId, role: EvolutionaryAI.chooseRole(state.allyAI), x: state.posX + 1, y: state.posY, cooldown: 0 };
     state.allyTraitorTimer = 30;
     state.loot = [];
     state.matchLootTimer = 25;
     spawnMatchLoot();
     state.meleeCooldown = 0;
     state.kills = 0;
+    state.allyKills = 0;
+    state.allyObservationTimer = 0;
+    state.allyRoleTimer = 0;
     state.roundShots = 0;
     state.roundHits = 0;
     state.objective = null;
@@ -360,9 +385,17 @@
   function nextArena() {
     const accuracy = state.roundShots ? state.roundHits / state.roundShots : 0;
     const bonus = 200 + Math.floor(state.matchTime) * 2 + Math.floor(accuracy * 200) + state.kills * 50;
+    let evolutionLabel = '';
+    if (state.allyAI && state.ally) {
+      const evolution = EvolutionaryAI.evolve(state.allyAI, getAllyOutcome());
+      if (evolution) evolutionLabel = ` · IA G${evolution.generation} ${evolution.role}`;
+    }
     addScore(bonus);
     loadArena(state.arenaIndex + 1);
-    state.message = `Round terminé : +${bonus} points`;
+    if (evolutionLabel && state.allyAI && state.ally) {
+      evolutionLabel = ` · IA G${state.allyAI.generation} ${state.ally.role}`;
+    }
+    state.message = `Round terminé : +${bonus} points${evolutionLabel}`;
     state.messageTime = 3;
   }
 
@@ -428,6 +461,10 @@
     state.reputation = 0;
     state.reputationTier = 0;
     state.blackoutTimer = 0;
+    state.allyAI = null;
+    state.allyKills = 0;
+    state.allyObservationTimer = 0;
+    state.allyRoleTimer = 0;
     AntiCheat.reset();
     loadArena(0);
   }
@@ -1163,20 +1200,39 @@
       }
     }
     if (!state.ally) return;
+    const ai = state.allyAI || { aggression: 0.5, accuracy: 0.5, support: 0.5, mobility: 0.5 };
+    if (state.allyAI) {
+      state.allyObservationTimer -= dt;
+      if (state.allyObservationTimer <= 0) {
+        EvolutionaryAI.observe(state.allyAI, getPlayerObservation());
+        state.allyObservationTimer = 1;
+      }
+      state.allyRoleTimer -= dt;
+      if (state.allyRoleTimer <= 0) {
+        const role = EvolutionaryAI.chooseRole(state.allyAI);
+        if (role !== state.ally.role) {
+          state.ally.role = role;
+          state.message = `IA évolutive : rôle ${role} (G${state.allyAI.generation})`;
+          state.messageTime = 2;
+        }
+        state.allyRoleTimer = 2;
+      }
+    }
     const dx = state.posX - state.ally.x;
     const dy = state.posY - state.ally.y;
     const distance = Math.hypot(dx, dy);
     if (distance > 2) {
-      const speed = 1.5 * dt;
+      const speed = (1.2 + ai.mobility * 0.6) * dt;
       if (canMove(state.ally.x + dx / distance * speed, state.ally.y)) state.ally.x += dx / distance * speed;
       if (canMove(state.ally.x, state.ally.y + dy / distance * speed)) state.ally.y += dy / distance * speed;
     }
     state.ally.cooldown -= dt;
     if (state.ally.role === 'healer') {
       if (state.ally.cooldown <= 0) {
-        state.health = Math.min(maxHealth(), state.health + 10);
-        state.ally.cooldown = 5;
-        state.message = 'Soin du coéquipier !';
+        const amount = 8 + ai.support * 12;
+        state.health = Math.min(maxHealth(), state.health + amount);
+        state.ally.cooldown = Math.max(2.5, 5 - ai.support * 2);
+        state.message = `Soin IA (+${Math.round(amount)} PV)`;
         state.messageTime = 1.5;
       }
       return;
@@ -1192,9 +1248,13 @@
       }
     }
     if (target) {
-      target.hp -= 20 * CHARACTERS[state.ally.id].damage * (state.synergyActive > 0 ? 1.5 : 1);
-      state.ally.cooldown = 1;
-      if (target.hp <= 0) removeEnemy(target);
+      const damage = (16 + ai.aggression * 12 + ai.accuracy * 8) * CHARACTERS[state.ally.id].damage * (state.synergyActive > 0 ? 1.5 : 1);
+      target.hp -= damage;
+      state.ally.cooldown = Math.max(0.45, 1.2 - ai.aggression * 0.6);
+      if (target.hp <= 0) {
+        removeEnemy(target);
+        state.allyKills += 1;
+      }
     }
   }
 
@@ -1716,7 +1776,10 @@
     ctx.fillText(`Anti-triche ${AntiCheat.getSuspicion()}%`, width - 16, 28);
     ctx.fillText(`Anti-campeur ${campPercent}%`, width - 16, 54);
     if (state.eventActive) ctx.fillText(`Événement ${state.eventActive} ${Math.ceil(state.eventTime)}s`, width - 16, 80);
-    if (state.ally) ctx.fillText(`Allié ${CHARACTERS[state.ally.id].name} (${state.ally.role})`, width - 16, 106);
+    if (state.ally) {
+      const aiLabel = state.allyAI ? ` · IA G${state.allyAI.generation}` : '';
+      ctx.fillText(`Allié ${CHARACTERS[state.ally.id].name} (${state.ally.role}${aiLabel})`, width - 16, 106);
+    }
     if (state.enemies.some(enemy => enemy.type === 'traitor')) ctx.fillText('Traître actif', width - 16, 184);
     if (state.malusTimer > 0) ctx.fillText(state.malus, width - 16, 210);
     ctx.fillText(`Comp ${state.skillPoints} · Rép ${state.reputation} · Mat ${state.materials}`, width - 16, 236);
