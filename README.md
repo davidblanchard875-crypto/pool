@@ -9,6 +9,7 @@ Ouvrir `index.html` dans un navigateur Windows, sans build ni dépendance extern
 - Style visuel cyberpunk néon inspiré de Cyberpunk 2077 4K ray tracing : reflets au sol, brume, pluie et HUD néon. C’est une approximation, pas un moteur ray tracing.
 - Personnages jouables : Gwaenosaure, The Ironic Mask et POOL avec portraits 2D dans le HUD. Sélection au démarrage par clic ou touches 1/2/3 ; touche P pour changer de perso.
 - Pouvoirs/capacités : E ou D-pad bas active la capacité du perso avec un cooldown de 10 secondes. Un coéquipier IA attaque les ennemis ; utiliser une capacité près de lui active une synergie avec soin et boost de dégâts.
+- Système de trahison : en cours de round, le coéquipier IA peut rejoindre l’équipe ennemie et devenir un ennemi à éliminer (200 points).
 - Butin à la mort des ennemis : PV, munitions, bonus de score ou équipement récupérable automatiquement au contact.
 - Coffres de butin pendant les rounds : apparaissent toutes les 25 secondes et s’ouvrent au contact (arme, soin, utilitaires ou score).
 

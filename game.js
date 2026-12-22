@@ -54,6 +54,7 @@
     synergyActive: 0,
     damageBoost: 0,
     ally: null,
+    allyTraitorTimer: 30,
     loot: [],
     matchLootTimer: 25,
     gameMode: 'elimination',
@@ -225,6 +226,7 @@
     const characterIndex = CHARACTER_ORDER.indexOf(state.character);
     const allyId = CHARACTER_ORDER[(characterIndex + 1) % CHARACTER_ORDER.length];
     state.ally = { id: allyId, x: state.posX + 1, y: state.posY, cooldown: 0 };
+    state.allyTraitorTimer = 30;
     state.loot = [];
     state.matchLootTimer = 25;
     spawnMatchLoot();
@@ -532,7 +534,11 @@
     dropLoot(enemy);
     state.enemies = state.enemies.filter(item => item !== enemy);
     state.kills += 1;
-    addScore(100);
+    if (enemy.type === 'traitor') {
+      addScore(200);
+      state.message = 'Traître éliminé !';
+      state.messageTime = 2;
+    } else addScore(100);
   }
 
   function fireSingle(weapon, offset) {
@@ -849,6 +855,24 @@
     }
   }
 
+  function activateTraitor() {
+    if (!state.ally) return;
+    const traitorName = CHARACTERS[state.ally.id].name;
+    state.enemies.push({
+      x: state.ally.x,
+      y: state.ally.y,
+      hp: 150,
+      cooldown: 0,
+      type: 'traitor',
+      speed: 1.2,
+      damage: 20
+    });
+    state.ally = null;
+    state.synergyActive = 0;
+    state.message = `Trahison ! ${traitorName} a rejoint l'équipe ennemie !`;
+    state.messageTime = 3;
+  }
+
   function useAbility() {
     if (state.paused || state.gameOver || state.abilityCooldown > 0) return;
     state.abilityCooldown = 10;
@@ -887,6 +911,13 @@
     state.abilityActive = Math.max(0, state.abilityActive - dt);
     state.synergyActive = Math.max(0, state.synergyActive - dt);
     state.damageBoost = Math.max(0, state.damageBoost - dt);
+    if (state.allyTraitorTimer > 0) {
+      state.allyTraitorTimer -= dt;
+      if (state.allyTraitorTimer <= 0) {
+        if (state.ally && Math.random() < 0.5) activateTraitor();
+        state.allyTraitorTimer = 30;
+      }
+    }
     if (!state.ally) return;
     const dx = state.posX - state.ally.x;
     const dy = state.posY - state.ally.y;
@@ -1193,8 +1224,8 @@
     const column = Math.max(0, Math.min(canvas.width - 1, Math.floor(screenX)));
     if (transformY > zBuffer[column]) return;
     const top = canvas.height / 2 - size / 2;
-    const color = enemy.type === 'monster' ? '#7a2bd4' : enemy.type === 'tank' ? '#7a1f1f' : enemy.type === 'rusher' ? '#d97a2b' : enemy.type === 'sniper' ? '#2b7ad9' : '#b52b2b';
-    const headColor = enemy.type === 'monster' ? '#b26bff' : enemy.type === 'tank' ? '#b52b2b' : enemy.type === 'rusher' ? '#ffb36b' : enemy.type === 'sniper' ? '#6bb6ff' : '#e05a4a';
+    const color = enemy.type === 'traitor' ? '#ff2bd6' : enemy.type === 'monster' ? '#7a2bd4' : enemy.type === 'tank' ? '#7a1f1f' : enemy.type === 'rusher' ? '#d97a2b' : enemy.type === 'sniper' ? '#2b7ad9' : '#b52b2b';
+    const headColor = enemy.type === 'traitor' ? '#ff8ad8' : enemy.type === 'monster' ? '#b26bff' : enemy.type === 'tank' ? '#b52b2b' : enemy.type === 'rusher' ? '#ffb36b' : enemy.type === 'sniper' ? '#6bb6ff' : '#e05a4a';
     ctx.fillStyle = color;
     ctx.fillRect(screenX - size * 0.22, top + size * 0.25, size * 0.44, size * 0.65);
     ctx.fillStyle = headColor;
@@ -1360,6 +1391,7 @@
     ctx.fillText(`Anti-campeur ${campPercent}%`, width - 16, 54);
     if (state.eventActive) ctx.fillText(`Événement ${state.eventActive} ${Math.ceil(state.eventTime)}s`, width - 16, 80);
     if (state.ally) ctx.fillText(`Allié ${CHARACTERS[state.ally.id].name}`, width - 16, 106);
+    if (state.enemies.some(enemy => enemy.type === 'traitor')) ctx.fillText('Traître actif', width - 16, 184);
     if (state.synergyActive > 0) ctx.fillText(`Synergie ${Math.ceil(state.synergyActive)}s`, width - 16, 132);
     ctx.fillText(`Capacité ${state.abilityCooldown > 0 ? Math.ceil(state.abilityCooldown) + 's' : 'PRÊTE'}`, width - 16, 158);
     if (state.reloading > 0) {
