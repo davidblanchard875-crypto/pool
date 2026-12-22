@@ -26,3 +26,5 @@ jobs:
           node-version: 22
       - name: Validate JavaScript and HTML assets
         run: node scripts/validate.js
+      - name: Run game tests
+        run: node --test tests/*.test.js

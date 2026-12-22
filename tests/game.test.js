@@ -1,0 +1,120 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createGame } = require('./helpers');
+
+function press(game, key, repeat = false) {
+  game.listeners.keydown({ key, repeat, isTrusted: true, preventDefault: () => {} });
+}
+
+function enemyAtPlayer(state, type = 'soldier') {
+  return { x: state.posX, y: state.posY, hp: 100, cooldown: 0, type, speed: 0, damage: 30 };
+}
+
+test('resetGame restaure un état neuf', () => {
+  const { api } = createGame();
+  const { state } = api;
+  state.skillPoints = 3;
+  state.nextSkillAt = 99;
+  state.materials = 7;
+  state.reputation = 30;
+  state.faction = 'iron';
+  api.resetGame();
+  assert.equal(state.skillPoints, 0);
+  assert.equal(state.nextSkillAt, 5);
+  assert.equal(state.materials, 0);
+  assert.equal(state.reputation, 0);
+  assert.equal(state.faction, 'nexus');
+  assert.equal(state.health, 100);
+});
+
+test('les actions clavier sont ignorées en pause', () => {
+  const game = createGame();
+  const { state } = game.api;
+  state.characterSelect = false;
+  state.paused = true;
+  state.mode = 'classique';
+  press(game, 'm');
+  assert.equal(state.mode, 'classique');
+});
+
+test('les actions manette sont ignorées en pause', () => {
+  const game = createGame();
+  const { state } = game.api;
+  state.characterSelect = false;
+  state.paused = true;
+  state.gameOver = false;
+  state.mode = 'classique';
+  const pad = {
+    mapping: 'standard',
+    axes: [0, 0, 0, 0],
+    buttons: Array.from({ length: 16 }, () => ({ pressed: false, value: 0 }))
+  };
+  pad.buttons[3] = { pressed: true, value: 1 };
+  game.context.navigator.getGamepads = () => [pad];
+  game.api.updateGamepad(0.016);
+  assert.equal(state.mode, 'classique');
+});
+
+test('un boss au contact attaque le joueur', () => {
+  const { api } = createGame();
+  const { state } = api;
+  state.paused = false;
+  state.gameOver = false;
+  state.health = 100;
+  state.ally = null;
+  state.enemies = [enemyAtPlayer(state, 'boss')];
+  api.updateEnemies(0.016);
+  assert.ok(state.health < 100);
+});
+
+test('un tir à bout portant touche un ennemi', () => {
+  const { api } = createGame();
+  const { state } = api;
+  const enemy = enemyAtPlayer(state);
+  state.enemies = [enemy];
+  const result = api.fireSingle({ damage: 10, range: 5, pellets: 1 }, 0);
+  assert.equal(result.hit, true);
+  assert.ok(enemy.hp < 100);
+});
+
+test('une zone de feu retire immédiatement les ennemis morts', () => {
+  const { api } = createGame();
+  const { state } = api;
+  state.activeGrenades = [];
+  state.activeC4 = [];
+  state.fireZones = [{ x: state.posX, y: state.posY, time: 5, radius: 2 }];
+  state.enemies = [enemyAtPlayer(state)];
+  state.enemies[0].hp = 1;
+  state.kills = 0;
+  state.loot = [];
+  api.updateGrenades(0.1);
+  assert.equal(state.enemies.length, 0);
+  assert.equal(state.kills, 1);
+  assert.equal(state.loot.length, 1);
+});
+
+test('les explosions attribuent le bonus des traîtres', () => {
+  const { api } = createGame();
+  const { state } = api;
+  state.enemies = [enemyAtPlayer(state, 'traitor')];
+  state.enemies[0].hp = 1;
+  state.score = 0;
+  state.kills = 0;
+  state.loot = [];
+  api.explodeAt(state.posX, state.posY, { explosion: 2, damage: 100 });
+  assert.equal(state.score, 200);
+  assert.equal(state.kills, 1);
+});
+
+test('la défaite arrête la mise à jour', () => {
+  const { api } = createGame();
+  const { state } = api;
+  state.paused = false;
+  state.gameOver = false;
+  state.health = 10;
+  state.enemies = [enemyAtPlayer(state)];
+  state.enemies[0].damage = 1000;
+  api.update(0.016);
+  assert.equal(state.gameOver, true);
+  assert.equal(state.paused, true);
+});

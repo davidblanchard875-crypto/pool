@@ -420,6 +420,7 @@
   }
 
   function toggleMode() {
+    if (state.paused || state.gameOver) return;
     state.mode = state.mode === 'mutation' ? 'classique' : 'mutation';
     loadArena(state.arenaIndex);
     state.message = state.mode === 'mutation' ? 'Mode Mutation activé !' : 'Mode Classique activé !';
@@ -458,6 +459,7 @@
   }
 
   function cycleGameMode() {
+    if (state.paused || state.gameOver) return;
     const index = GAME_MODES.indexOf(state.gameMode);
     state.gameMode = GAME_MODES[(index + 1) % GAME_MODES.length];
     loadArena(state.arenaIndex);
@@ -476,6 +478,7 @@
   }
 
   function switchSlot() {
+    if (state.paused || state.gameOver) return;
     state.currentSlot = state.currentSlot === 0 ? 1 : 0;
     state.message = `Arme active : ${currentWeapon().name}`;
     state.messageTime = 1.5;
@@ -596,7 +599,7 @@
   }
 
   function startReload() {
-    if (state.reloading > 0 || state.gameOver) return;
+    if (state.paused || state.reloading > 0 || state.gameOver) return;
     let needsReload = false;
     for (const slot of [0, 1]) {
       const id = state.loadout[slot];
@@ -623,6 +626,15 @@
     state.enemies = state.enemies.filter(item => item !== enemy);
   }
 
+  function removeDeadEnemies() {
+    const remaining = [];
+    for (const enemy of state.enemies) {
+      if (enemy.hp <= 0) registerEnemyDeath(enemy);
+      else remaining.push(enemy);
+    }
+    state.enemies = remaining;
+  }
+
   function fireSingle(weapon, offset) {
     const angle = state.angle + offset;
     const dirX = Math.cos(angle);
@@ -635,13 +647,14 @@
       const dy = enemy.y - state.posY;
       const distance = Math.hypot(dx, dy);
       if (distance > weapon.range) continue;
-      const difference = Math.abs(normalizeAngle(Math.atan2(dy, dx) - angle));
-      if (difference < Math.atan2(0.45, distance) + 0.02 && distance < targetDistance) {
-        const wall = castRay(dx / distance, dy / distance);
+      const pointBlank = distance < 0.001;
+      const difference = pointBlank ? 0 : Math.abs(normalizeAngle(Math.atan2(dy, dx) - angle));
+      if ((pointBlank || difference < Math.atan2(0.45, distance) + 0.02) && distance < targetDistance) {
+        const wall = pointBlank ? { distance: Infinity } : castRay(dx / distance, dy / distance);
         if (wall.distance > distance) {
           target = enemy;
           targetDistance = distance;
-          perfect = difference < 0.005;
+          perfect = pointBlank || difference < 0.005;
         }
       }
     }
@@ -722,6 +735,7 @@
   }
 
   function toggleDualWield() {
+    if (state.paused || state.gameOver) return;
     state.dualWield = !state.dualWield;
     state.message = state.dualWield ? 'Dual wield activé : deux armes !' : 'Dual wield désactivé';
     state.messageTime = 2;
@@ -756,6 +770,7 @@
   }
 
   function cycleUtility() {
+    if (state.paused || state.gameOver) return;
     const index = UTILITY_TYPES.indexOf(state.utility);
     state.utility = UTILITY_TYPES[(index + 1) % UTILITY_TYPES.length];
     state.message = `Utilitaire : ${state.utility}`;
@@ -851,6 +866,8 @@
       if (zone.time > 0) zones.push(zone);
     }
     state.fireZones = zones;
+    if (state.gameOver) return;
+    removeDeadEnemies();
     const c4Remaining = [];
     for (const c4 of state.activeC4) {
       c4.timer -= dt;
@@ -953,13 +970,7 @@
         if (Math.hypot(enemy.x - (trap.x + 0.5), enemy.y - (trap.y + 0.5)) < 1.1) enemy.hp -= 12 * dt;
       }
     }
-    state.enemies = state.enemies.filter(enemy => {
-      if (enemy.hp <= 0) {
-        registerEnemyDeath(enemy);
-        return false;
-      }
-      return true;
-    });
+    removeDeadEnemies();
   }
 
   function updateAntiCamp(dt) {
@@ -1228,7 +1239,14 @@
       enemy.cooldown -= dt;
       if (enemy.type === 'sniper' || enemy.type === 'boss') {
         const maxRange = enemy.type === 'boss' ? 12 : 10;
-        if (distance > 3 && distance < maxRange) {
+        if (distance <= 3 && enemy.cooldown <= 0) {
+          state.health -= enemy.damage * (state.ally && state.ally.role === 'tank' && Math.hypot(state.ally.x - state.posX, state.ally.y - state.posY) < 5 ? 0.9 : 1);
+          enemy.cooldown = 1;
+          playTone(90, 0.12, 'sawtooth');
+          state.message = enemy.type === 'boss' ? 'Boss attaque !' : 'Sniper touche !';
+          state.messageTime = 1;
+          if (state.health <= 0) endGame();
+        } else if (distance > 3 && distance < maxRange) {
           const wall = castRay(dx / distance, dy / distance);
           if (wall.distance > distance && enemy.cooldown <= 0) {
             state.health -= enemy.damage * (state.ally && state.ally.role === 'tank' && Math.hypot(state.ally.x - state.posX, state.ally.y - state.posY) < 5 ? 0.9 : 1);
@@ -1673,6 +1691,7 @@
       openCharacterSelect();
       return;
     }
+    if (state.paused || state.gameOver) return;
     state.keys[key] = true;
     if (key === 'r') startReload();
     if (key === 'm') toggleMode();

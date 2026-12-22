@@ -24,6 +24,7 @@
     ];
     state.bullets = [];
     state.winner = null;
+    state.keys = {};
   }
 
   function resize() {
@@ -89,6 +90,8 @@
         if (target.health <= 0) {
           target.health = 0;
           state.winner = bullet.owner;
+          state.bullets = [];
+          return;
         }
         continue;
       }

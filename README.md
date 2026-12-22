@@ -38,6 +38,7 @@ Ouvrir `index.html` dans un navigateur Windows, sans build ni dépendance extern
 
 ```bash
 node scripts/validate.js
+node --test tests/*.test.js
 ```
 
-Cette commande vérifie la syntaxe de tous les fichiers JavaScript et la présence des ressources locales référencées par les pages HTML. La CI GitHub Actions exécute la même validation.
+Ces commandes vérifient la syntaxe de tous les fichiers JavaScript, la présence des ressources locales référencées par les pages HTML et le comportement des systèmes de jeu et du duel PvP. La CI GitHub Actions exécute les mêmes validations.
