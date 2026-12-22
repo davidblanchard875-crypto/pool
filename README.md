@@ -30,7 +30,7 @@ Ouvrir `index.html` dans un navigateur Windows, sans build ni dépendance extern
 - Armes classiques : Pulse-9, Swift-9, AK-47, M4A1, Desert Eagle, Ragdrain, MP5, UMP45, Longshot, AWP, Boomstick et RPG-7.
 - Arsenal spécial : Railgun Nova perforante, Tesla Coil en chaîne, Plasma Lobster incendiaire, Poulet Rubber, Disco Ballistic, Spaghetti Cannon, Toxik Pen, Dream Dart, Trojan Key, EMP Toaster, Cluster Cupid et Boum-Boum. Effets de gaz, sommeil, ralenti, piratage, explosions et confettis.
 - Dual wield (touche F ou clic de stick droit) : tire les deux armes du loadout simultanément.
-- Escalade : Ctrl ou L3 active le mode ; le joueur franchit tous les obstacles intérieurs, monte en altitude et peut tirer pendant la progression. Les bords de l’arène restent bloqués.
+- Escalade : Ctrl ou L3 active le mode ; le joueur franchit tous les obstacles intérieurs, monte en altitude et peut tirer pendant la progression. Le tir à travers les murs exige une altitude réelle ; les PNG au sol approchent la case libre et disposent d’attaques anti-altitude à portée réduite et avec dégâts diminués. Les bords de l’arène restent bloqués.
 - Utilitaires : Pulse, Semtex, Molotov, Flashbang, gaz toxique, fumigène, EMP, cluster, confettis, Sticky Bomb et C4. G lance l’utilitaire actuel, H change d’utilitaire, C pose le C4.
 - Loadout : Q change l’arme active, 1/2 cyclent les deux slots, V utilise le couteau.
 - Modes de jeu : Tab ou bouton Back cycle entre élimination, survival, capture et extraction.

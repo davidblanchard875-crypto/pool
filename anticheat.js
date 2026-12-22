@@ -38,8 +38,10 @@ const AntiCheat = (() => {
     return true;
   }
 
-  function validateMovement(distance) {
-    if (distance > 0.25) {
+  function validateMovement(distance, dt = 0.05, speedFactor = 1) {
+    const frame = Math.max(0.001, Math.min(0.05, dt));
+    const maxDistance = 0.25 * (frame / 0.05) * speedFactor;
+    if (distance > maxDistance) {
       flag('vitesse impossible');
       return false;
     }

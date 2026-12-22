@@ -113,6 +113,7 @@
     gasZones: [],
     meleeCooldown: 0,
     kills: 0,
+    totalKills: 0,
     roundShots: 0,
     roundHits: 0,
     objective: null,
@@ -198,9 +199,29 @@
       !isBoundaryCell(Math.floor(x + radius), Math.floor(y + radius));
   }
 
+  function nearestWalkableCell(x, y) {
+    const centerX = Math.floor(x);
+    const centerY = Math.floor(y);
+    if (!isBoundaryCell(centerX, centerY) && map[centerY][centerX] === '.') return { x: centerX, y: centerY };
+    for (let radius = 1; radius <= 3; radius += 1) {
+      for (let dy = -radius; dy <= radius; dy += 1) {
+        for (let dx = -radius; dx <= radius; dx += 1) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius) continue;
+          const nextX = centerX + dx;
+          const nextY = centerY + dy;
+          if (!isBoundaryCell(nextX, nextY) && map[nextY][nextX] === '.') return { x: nextX, y: nextY };
+        }
+      }
+    }
+    return { x: centerX, y: centerY };
+  }
+
   function moveEnemyToward(enemy, targetX, targetY, speed, dt) {
     const start = { x: Math.floor(enemy.x), y: Math.floor(enemy.y) };
-    const goal = { x: Math.floor(targetX), y: Math.floor(targetY) };
+    const elevatedTarget = state.posZ > 0.05;
+    const goal = elevatedTarget ? nearestWalkableCell(targetX, targetY) : { x: Math.floor(targetX), y: Math.floor(targetY) };
+    const fallbackX = elevatedTarget ? goal.x + 0.5 : targetX;
+    const fallbackY = elevatedTarget ? goal.y + 0.5 : targetY;
     const goalKey = `${goal.x},${goal.y}`;
     enemy.pathTimer -= dt;
     if (!enemy.path || enemy.pathVersion !== state.mapVersion || enemy.pathGoal !== goalKey || enemy.pathTimer <= 0) {
@@ -225,8 +246,8 @@
       if (canMove(enemy.x, enemy.y + moveY)) enemy.y += moveY;
       return;
     }
-    const dx = targetX - enemy.x;
-    const dy = targetY - enemy.y;
+    const dx = fallbackX - enemy.x;
+    const dy = fallbackY - enemy.y;
     const distance = Math.hypot(dx, dy);
     if (distance <= 0.001) return;
     const step = Math.min(speed, distance);
@@ -586,6 +607,7 @@
     state.utility = 'pulse';
     state.skillPoints = 0;
     state.nextSkillAt = 5;
+    state.totalKills = 0;
     state.skills = { vitality: 0, damage: 0, cooldown: 0 };
     state.exclusiveSkills = [];
     state.bonusHealth = 0;
@@ -842,9 +864,10 @@
     const climbButton = Boolean(pad.buttons[10] && pad.buttons[10].pressed);
     const dualButton = Boolean(pad.buttons[11] && pad.buttons[11].pressed);
     const abilityCyclePressed = climbButton && dualButton;
+    const abilityCycleActive = abilityCyclePressed || (gamepadState.abilityCycleHeld && (climbButton || dualButton));
     if (abilityCyclePressed && !gamepadState.abilityCycleHeld) cycleAbility();
-    gamepadState.abilityCycleHeld = abilityCyclePressed;
-    const climbPressed = climbButton && !dualButton;
+    gamepadState.abilityCycleHeld = abilityCycleActive;
+    const climbPressed = climbButton && !dualButton && !abilityCycleActive;
     if (climbPressed && !gamepadState.climbHeld) toggleClimb();
     gamepadState.climbHeld = climbPressed;
     state.angle += rightX * dt * 2.8;
@@ -886,12 +909,13 @@
     const treeLeft = Boolean(pad.buttons[14] && pad.buttons[14].pressed);
     const treeRight = Boolean(pad.buttons[15] && pad.buttons[15].pressed);
     const treePressed = treeLeft && treeRight;
+    const treeActive = treePressed || (gamepadState.treeHeld && (treeLeft || treeRight));
     if (treePressed && !gamepadState.treeHeld) unlockNextExclusiveSkill();
-    gamepadState.treeHeld = treePressed;
-    const dpadPressed = (treeLeft || treeRight) && !treePressed;
+    gamepadState.treeHeld = treeActive;
+    const dpadPressed = (treeLeft || treeRight) && !treeActive;
     if (dpadPressed && !gamepadState.dpadHeld) switchSlot();
     gamepadState.dpadHeld = dpadPressed;
-    const dualPressed = dualButton && !climbButton;
+    const dualPressed = dualButton && !climbButton && !abilityCycleActive;
     if (dualPressed && !gamepadState.dualHeld) toggleDualWield();
     gamepadState.dualHeld = dualPressed;
     const utilityPressed = Boolean(pad.buttons[12] && pad.buttons[12].pressed);
@@ -952,6 +976,7 @@
   function registerEnemyDeath(enemy) {
     dropLoot(enemy);
     state.kills += 1;
+    state.totalKills += 1;
     if (enemy.type === 'traitor') {
       addScore(200);
       state.message = 'Traître éliminé !';
@@ -1001,7 +1026,7 @@
       const pointBlank = distance < 0.001;
       const difference = pointBlank ? 0 : Math.abs(normalizeAngle(Math.atan2(dy, dx) - angle));
       if ((pointBlank || difference < Math.atan2(0.45, distance) + 0.02) && distance < targetDistance) {
-        const wall = pointBlank || weapon.pierce || state.climbMode || state.posZ > 0.65
+        const wall = pointBlank || weapon.pierce || state.posZ > 0.65
           ? { distance: Infinity }
           : castRay(dx / distance, dy / distance);
         if (wall.distance > distance) {
@@ -2108,6 +2133,7 @@
       const dx = state.posX - enemy.x;
       const dy = state.posY - enemy.y;
       const distance = Math.hypot(dx, dy);
+      const elevatedPlayer = state.posZ > 0.05;
       enemy.cooldown -= dt;
       if (enemy.type === 'boss') {
         const bossUpdate = GameAI.updateBoss(enemy, { health: state.health / Math.max(1, maxHealth()) }, dt);
@@ -2147,8 +2173,9 @@
           if (state.health <= 0) endGame();
         } else if (distance > 3 && distance < maxRange && enemy.cooldown <= 0) {
           const wall = castRay(dx / distance, dy / distance);
-          if (wall.distance > distance) {
-            damagePlayer(enemy.damage * (state.ally && state.ally.role === 'tank' && Math.hypot(state.ally.x - state.posX, state.ally.y - state.posY) < 5 ? 0.9 : 1));
+          if (wall.distance > distance || elevatedPlayer) {
+            const elevationFactor = elevatedPlayer ? 0.75 : 1;
+            damagePlayer(enemy.damage * (state.ally && state.ally.role === 'tank' && Math.hypot(state.ally.x - state.posX, state.ally.y - state.posY) < 5 ? 0.9 : 1) * elevationFactor);
             enemy.cooldown = 2;
             playTone(500, 0.08, 'square');
             state.message = enemy.type === 'boss' ? 'Boss attaque !' : 'Sniper touche !';
@@ -2164,8 +2191,10 @@
         const speed = (enemy.speed || 0.7 + state.wave * 0.08) * dt * speedFactor;
         moveEnemyToward(enemy, targetX, targetY, speed, dt);
       }
-      if (distance < 0.75 && enemy.cooldown <= 0) {
-        damagePlayer(enemy.damage * (state.ally && state.ally.role === 'tank' && Math.hypot(state.ally.x - state.posX, state.ally.y - state.posY) < 5 ? 0.9 : 1));
+      const meleeRange = elevatedPlayer ? 1.35 : 0.75;
+      if (distance < meleeRange && enemy.cooldown <= 0) {
+        const elevationFactor = elevatedPlayer ? 0.7 : 1;
+        damagePlayer(enemy.damage * (state.ally && state.ally.role === 'tank' && Math.hypot(state.ally.x - state.posX, state.ally.y - state.posY) < 5 ? 0.9 : 1) * elevationFactor);
         enemy.cooldown = 1;
         playTone(90, 0.12, 'sawtooth');
         if (state.health <= 0) endGame();
@@ -2274,7 +2303,7 @@
     state.muzzle = Math.max(0, state.muzzle - dt);
     state.recoil = Math.max(0, state.recoil - dt * 0.5);
     state.messageTime = Math.max(0, state.messageTime - dt);
-    while (state.kills >= state.nextSkillAt) {
+    while (state.totalKills >= state.nextSkillAt) {
       state.skillPoints += 1;
       state.nextSkillAt += 5;
       state.message = 'Point de compétence gagné !';
@@ -2293,7 +2322,7 @@
     const previousY = state.posY;
     updatePlayer(dt);
     updateClimb(dt);
-    if (!AntiCheat.validateMovement(Math.hypot(state.posX - previousX, state.posY - previousY))) {
+    if (!AntiCheat.validateMovement(Math.hypot(state.posX - previousX, state.posY - previousY), dt, state.hasteTimer > 0 ? 1.5 : 1)) {
       state.posX = previousX;
       state.posY = previousY;
     }
@@ -2373,7 +2402,7 @@
     ctx.fillStyle = '#111';
     ctx.fillRect(screenX - size * 0.12, top + size * 0.08, size * 0.24, size * 0.06);
     ctx.fillStyle = '#fff';
-    ctx.fillRect(screenX - size * 0.22, top - size * 0.08, size * 0.44 * Math.max(0, enemy.hp / 100), 4);
+    ctx.fillRect(screenX - size * 0.22, top - size * 0.08, size * 0.44 * Math.max(0, Math.min(1, enemy.hp / (enemy.maxHp || 100))), 4);
   }
 
   function drawDebris(particle, dirX, dirY, planeX, planeY) {

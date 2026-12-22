@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const vm = require('node:vm');
 const { createGame } = require('./helpers');
 
 function press(game, key, repeat = false) {
@@ -572,4 +573,138 @@ test('les sorts légendaires créent vide, essaim et bouclier', () => {
   assert.equal(state.summons.length, 3);
   api.useSpecialAbility('solarAegis', 3);
   assert.ok(state.shieldTimer > 0);
+});
+
+test('Haste ne déclenche pas de faux positif anti-triche à basse FPS', () => {
+  const game = createGame();
+  const { api } = game;
+  const { state } = api;
+  state.characterSelect = false;
+  state.character = 'gwaenosaure';
+  state.paused = false;
+  state.gameOver = false;
+  state.enemies = [];
+  state.keys = { w: true, shift: true };
+  state.hasteTimer = 5;
+  state.posX = 1.5;
+  state.posY = 1.5;
+  state.angle = 0;
+  api.update(0.05);
+  assert.ok(state.posX > 1.5);
+  assert.equal(vm.runInContext('AntiCheat.getSuspicion()', game.context), 0);
+});
+
+test('les combinaisons manette ne déclenchent pas d’action à la relâche', () => {
+  const game = createGame();
+  const { api } = game;
+  const { state } = api;
+  state.characterSelect = false;
+  state.paused = false;
+  state.gameOver = false;
+  state.skillPoints = 99;
+  const pad = {
+    mapping: 'standard',
+    axes: [0, 0, 0, 0],
+    buttons: Array.from({ length: 16 }, () => ({ pressed: false, value: 0 }))
+  };
+  game.context.navigator.getGamepads = () => [pad];
+  pad.buttons[10] = { pressed: true, value: 1 };
+  pad.buttons[11] = { pressed: true, value: 1 };
+  api.updateGamepad(0.016);
+  assert.equal(state.abilityIndex, 1);
+  pad.buttons[11] = { pressed: false, value: 0 };
+  api.updateGamepad(0.016);
+  assert.equal(state.climbMode, false);
+  assert.equal(state.dualWield, false);
+  pad.buttons[10] = { pressed: false, value: 0 };
+  api.updateGamepad(0.016);
+  const slot = state.currentSlot;
+  pad.buttons[14] = { pressed: true, value: 1 };
+  pad.buttons[15] = { pressed: true, value: 1 };
+  api.updateGamepad(0.016);
+  pad.buttons[15] = { pressed: false, value: 0 };
+  api.updateGamepad(0.016);
+  assert.equal(state.currentSlot, slot);
+});
+
+test('les points de compétence suivent les kills totaux entre arènes', () => {
+  const { api } = createGame();
+  const { state } = api;
+  state.paused = false;
+  state.gameOver = false;
+  state.enemies = [];
+  state.totalKills = 0;
+  state.nextSkillAt = 5;
+  state.skillPoints = 0;
+  for (let kill = 0; kill < 5; kill += 1) api.registerEnemyDeath({ x: 0, y: 0, type: 'soldier' });
+  api.update(0.016);
+  assert.equal(state.skillPoints, 1);
+  api.nextArena();
+  state.enemies = [];
+  for (let kill = 0; kill < 5; kill += 1) api.registerEnemyDeath({ x: 0, y: 0, type: 'soldier' });
+  api.update(0.016);
+  assert.equal(state.skillPoints, 2);
+  assert.equal(state.nextSkillAt, 15);
+});
+
+test('les PNG attaquent un joueur en hauteur sans le rendre invulnérable', () => {
+  const { api } = createGame();
+  const { state } = api;
+  const arena = api.getArena();
+  state.paused = false;
+  state.gameOver = false;
+  state.ally = null;
+  state.posX = 2.5;
+  state.posY = 1.5;
+  state.posZ = 1;
+  state.climbMode = true;
+  state.health = 100;
+  arena.map[1][2] = '#';
+  state.enemies = [{
+    x: 1.5, y: 1.5, hp: 100, maxHp: 100, cooldown: 0, type: 'soldier', speed: 0,
+    damage: 30, path: [], pathVersion: -1, pathGoal: '', pathTimer: 0, flankSide: 1
+  }];
+  api.updateEnemies(0.016);
+  assert.ok(state.health < 100);
+});
+
+test('les snipers peuvent contrer un joueur en hauteur', () => {
+  const { api } = createGame();
+  const { state } = api;
+  const arena = api.getArena();
+  state.paused = false;
+  state.gameOver = false;
+  state.ally = null;
+  state.posX = 2.5;
+  state.posY = 1.5;
+  state.posZ = 1;
+  state.climbMode = true;
+  state.health = 100;
+  state.angle = 0;
+  arena.map[1][2] = '#';
+  arena.map[1][3] = '#';
+  state.enemies = [{
+    x: 6.5, y: 1.5, hp: 100, maxHp: 100, cooldown: 0, type: 'sniper', speed: 0,
+    damage: 30, path: [], pathVersion: -1, pathGoal: '', pathTimer: 0, flankSide: 1
+  }];
+  api.updateEnemies(0.016);
+  assert.ok(state.health < 100);
+});
+
+test('le tir à travers un mur exige une altitude réelle', () => {
+  const { api } = createGame();
+  const { state } = api;
+  const arena = api.getArena();
+  state.posX = 1.5;
+  state.posY = 1.5;
+  state.posZ = 0;
+  state.climbMode = true;
+  state.angle = 0;
+  arena.map[1][2] = '#';
+  const enemy = { x: 3.5, y: 1.5, hp: 100 };
+  state.enemies = [enemy];
+  const weapon = { damage: 10, range: 5, pellets: 1 };
+  assert.equal(api.fireSingle(weapon, 0).hit, false);
+  state.posZ = 1;
+  assert.equal(api.fireSingle(weapon, 0).hit, true);
 });
