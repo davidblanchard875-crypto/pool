@@ -55,6 +55,7 @@
     damageBoost: 0,
     ally: null,
     loot: [],
+    matchLootTimer: 25,
     gameMode: 'elimination',
     loadout: ['pulse9', 'swift9'],
     currentSlot: 0,
@@ -225,6 +226,8 @@
     const allyId = CHARACTER_ORDER[(characterIndex + 1) % CHARACTER_ORDER.length];
     state.ally = { id: allyId, x: state.posX + 1, y: state.posY, cooldown: 0 };
     state.loot = [];
+    state.matchLootTimer = 25;
+    spawnMatchLoot();
     state.meleeCooldown = 0;
     state.kills = 0;
     state.roundShots = 0;
@@ -911,6 +914,30 @@
     }
   }
 
+  function spawnMatchLoot() {
+    if (!arena) return;
+    if (state.loot.filter(item => item.type === 'crate').length >= 3) return;
+    const candidates = arena.enemySpawns.filter(spawn => {
+      const distance = Math.hypot(spawn.x - state.posX, spawn.y - state.posY);
+      return distance > 2 && distance < 10;
+    });
+    const spawn = candidates.length
+      ? candidates[Math.floor(Math.random() * candidates.length)]
+      : arena.enemySpawns[Math.floor(Math.random() * arena.enemySpawns.length)];
+    if (!spawn) return;
+    const crateTypes = ['weapon', 'health', 'utility', 'score'];
+    const crateType = crateTypes[Math.floor(Math.random() * crateTypes.length)];
+    state.loot.push({ x: spawn.x, y: spawn.y, type: 'crate', crateType, ttl: 30 });
+  }
+
+  function updateMatchLoot(dt) {
+    state.matchLootTimer -= dt;
+    if (state.matchLootTimer <= 0) {
+      spawnMatchLoot();
+      state.matchLootTimer = 25;
+    }
+  }
+
   function dropLoot(enemy) {
     const roll = Math.random();
     let type = 'bonus';
@@ -938,6 +965,24 @@
         } else if (item.type === 'bonus') {
           addScore(50);
           state.message = '+50 points';
+        } else if (item.type === 'crate') {
+          if (item.crateType === 'weapon') {
+            const id = LOADOUT_ORDER[Math.floor(Math.random() * LOADOUT_ORDER.length)];
+            state.ammoByWeapon[id] = WEAPONS[id].ammo;
+            if (!state.unlocked.includes(id)) state.unlocked.push(id);
+            state.message = `Coffre arme : ${WEAPONS[id].name} !`;
+          } else if (item.crateType === 'health') {
+            state.health = Math.min(CHARACTERS[state.character].health, state.health + 50);
+            state.message = 'Coffre soin : +50 PV';
+          } else if (item.crateType === 'utility') {
+            for (const type of Object.keys(state.utilityAmmo)) state.utilityAmmo[type] += 1;
+            state.message = 'Coffre utilitaires : +1 charge';
+          } else {
+            addScore(200);
+            state.message = 'Coffre score : +200 points';
+          }
+          state.messageTime = 2;
+          continue;
         } else if (item.type === 'equipment') {
           const id = item.weapon;
           state.ammoByWeapon[id] = WEAPONS[id].ammo;
@@ -1114,6 +1159,7 @@
     updateEnemies(dt);
     updateTraps(dt);
     updateLoot(dt);
+    updateMatchLoot(dt);
     updateAntiCamp(dt);
     updateAbility(dt);
     updateGrenades(dt);
@@ -1248,8 +1294,8 @@
     for (const c4 of state.activeC4) drawMarker(c4.x, c4.y, '#ff3b3b', 'C4', dirX, dirY, planeX, planeY);
     if (state.ally) drawMarker(state.ally.x, state.ally.y, '#4dff88', CHARACTERS[state.ally.id].name, dirX, dirY, planeX, planeY);
     for (const item of state.loot) {
-      const color = item.type === 'health' ? '#4dff88' : item.type === 'ammo' ? '#ffd34d' : item.type === 'bonus' ? '#ff2bd6' : '#00f0ff';
-      const label = item.type === 'health' ? '+' : item.type === 'ammo' ? 'AMMO' : item.type === 'bonus' ? 'BONUS' : WEAPONS[item.weapon].name;
+      const color = item.type === 'health' ? '#4dff88' : item.type === 'ammo' || item.type === 'crate' ? '#ffd34d' : item.type === 'bonus' ? '#ff2bd6' : '#00f0ff';
+      const label = item.type === 'health' ? '+' : item.type === 'ammo' ? 'AMMO' : item.type === 'bonus' ? 'BONUS' : item.type === 'crate' ? 'COFFRE' : WEAPONS[item.weapon].name;
       drawMarker(item.x, item.y, color, label, dirX, dirY, planeX, planeY);
     }
     const now = performance.now();

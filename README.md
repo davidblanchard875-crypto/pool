@@ -10,6 +10,7 @@ Ouvrir `index.html` dans un navigateur Windows, sans build ni dépendance extern
 - Personnages jouables : Gwaenosaure, The Ironic Mask et POOL avec portraits 2D dans le HUD. Sélection au démarrage par clic ou touches 1/2/3 ; touche P pour changer de perso.
 - Pouvoirs/capacités : E ou D-pad bas active la capacité du perso avec un cooldown de 10 secondes. Un coéquipier IA attaque les ennemis ; utiliser une capacité près de lui active une synergie avec soin et boost de dégâts.
 - Butin à la mort des ennemis : PV, munitions, bonus de score ou équipement récupérable automatiquement au contact.
+- Coffres de butin pendant les rounds : apparaissent toutes les 25 secondes et s’ouvrent au contact (arme, soin, utilitaires ou score).
 
 - 12 000 arènes générées procéduralement, petites ou grandes.
 - Mode Mutation (touche M ou bouton Y) : arènes modifiées toutes les 6 secondes et monstres plus rapides et résistants.
