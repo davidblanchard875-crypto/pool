@@ -54,6 +54,7 @@
     synergyActive: 0,
     damageBoost: 0,
     ally: null,
+    loot: [],
     gameMode: 'elimination',
     loadout: ['pulse9', 'swift9'],
     currentSlot: 0,
@@ -223,6 +224,7 @@
     const characterIndex = CHARACTER_ORDER.indexOf(state.character);
     const allyId = CHARACTER_ORDER[(characterIndex + 1) % CHARACTER_ORDER.length];
     state.ally = { id: allyId, x: state.posX + 1, y: state.posY, cooldown: 0 };
+    state.loot = [];
     state.meleeCooldown = 0;
     state.kills = 0;
     state.roundShots = 0;
@@ -524,6 +526,7 @@
   }
 
   function removeEnemy(enemy) {
+    dropLoot(enemy);
     state.enemies = state.enemies.filter(item => item !== enemy);
     state.kills += 1;
     addScore(100);
@@ -577,6 +580,7 @@
       if (distance <= weapon.explosion) enemy.hp -= weapon.damage * CHARACTERS[state.character].damage * (state.damageBoost > 0 ? 1.5 : 1) * (1 - distance / weapon.explosion * 0.5);
       if (enemy.hp > 0) remaining.push(enemy);
       else {
+        dropLoot(enemy);
         state.kills += 1;
         addScore(100);
       }
@@ -803,6 +807,7 @@
     }
     state.enemies = state.enemies.filter(enemy => {
       if (enemy.hp <= 0) {
+        dropLoot(enemy);
         state.kills += 1;
         addScore(100);
         return false;
@@ -904,6 +909,47 @@
       state.ally.cooldown = 1;
       if (target.hp <= 0) removeEnemy(target);
     }
+  }
+
+  function dropLoot(enemy) {
+    const roll = Math.random();
+    let type = 'bonus';
+    if (roll < 0.35) type = 'health';
+    else if (roll < 0.65) type = 'ammo';
+    else if (roll < 0.85) type = 'equipment';
+    const item = { x: enemy.x, y: enemy.y, type, ttl: 20 };
+    if (type === 'equipment') item.weapon = LOADOUT_ORDER[Math.floor(Math.random() * LOADOUT_ORDER.length)];
+    state.loot.push(item);
+  }
+
+  function updateLoot(dt) {
+    const remaining = [];
+    for (const item of state.loot) {
+      item.ttl -= dt;
+      const distance = Math.hypot(state.posX - item.x, state.posY - item.y);
+      if (distance < 1) {
+        if (item.type === 'health') {
+          state.health = Math.min(CHARACTERS[state.character].health, state.health + 25);
+          state.message = '+25 PV';
+        } else if (item.type === 'ammo') {
+          const id = currentWeaponId();
+          state.ammoByWeapon[id] = Math.min(WEAPONS[id].ammo, state.ammoByWeapon[id] + 10);
+          state.message = '+10 munitions';
+        } else if (item.type === 'bonus') {
+          addScore(50);
+          state.message = '+50 points';
+        } else if (item.type === 'equipment') {
+          const id = item.weapon;
+          state.ammoByWeapon[id] = WEAPONS[id].ammo;
+          addScore(100);
+          state.message = `Équipement récupéré : ${WEAPONS[id].name}`;
+        }
+        state.messageTime = 2;
+        continue;
+      }
+      if (item.ttl > 0) remaining.push(item);
+    }
+    state.loot = remaining;
   }
 
   function updateEnemies(dt) {
@@ -1067,6 +1113,7 @@
     }
     updateEnemies(dt);
     updateTraps(dt);
+    updateLoot(dt);
     updateAntiCamp(dt);
     updateAbility(dt);
     updateGrenades(dt);
@@ -1200,6 +1247,11 @@
     for (const zone of state.fireZones) drawMarker(zone.x, zone.y, '#ff6b2b', 'FEU', dirX, dirY, planeX, planeY);
     for (const c4 of state.activeC4) drawMarker(c4.x, c4.y, '#ff3b3b', 'C4', dirX, dirY, planeX, planeY);
     if (state.ally) drawMarker(state.ally.x, state.ally.y, '#4dff88', CHARACTERS[state.ally.id].name, dirX, dirY, planeX, planeY);
+    for (const item of state.loot) {
+      const color = item.type === 'health' ? '#4dff88' : item.type === 'ammo' ? '#ffd34d' : item.type === 'bonus' ? '#ff2bd6' : '#00f0ff';
+      const label = item.type === 'health' ? '+' : item.type === 'ammo' ? 'AMMO' : item.type === 'bonus' ? 'BONUS' : WEAPONS[item.weapon].name;
+      drawMarker(item.x, item.y, color, label, dirX, dirY, planeX, planeY);
+    }
     const now = performance.now();
     ctx.strokeStyle = 'rgba(0,200,255,0.18)';
     ctx.lineWidth = 1;
