@@ -87,3 +87,21 @@ test('narrative génère des messages adaptés au style de jeu', () => {
   assert.equal(ai.generateNarrative({ health: 0.2 }, () => 0.5).title, 'Souffle');
   assert.equal(ai.generateNarrative({ accuracy: 0.9 }, () => 0.5).title, 'Précision');
 });
+
+test('content AI génère du contenu varié sans répétition immédiate', () => {
+  const ai = loadGameAI();
+  const contentAI = ai.createContentAI();
+  const first = ai.generateContent({}, contentAI, () => 0.5);
+  const second = ai.generateContent({}, contentAI, () => 0.5);
+  assert.equal(first.serial, 1);
+  assert.equal(second.serial, 2);
+  assert.notEqual(first.id, second.id);
+});
+
+test('content AI réagit aux besoins du joueur', () => {
+  const ai = loadGameAI();
+  const contentAI = ai.createContentAI();
+  assert.equal(ai.generateContent({ health: 0.2 }, contentAI, () => 0.5).id, 'heal');
+  assert.equal(ai.generateContent({ camping: 0.8 }, contentAI, () => 0.5).id, 'reinforcements');
+  assert.equal(ai.generateContent({ accuracy: 0.9 }, contentAI, () => 0.5).id, 'bounty');
+});

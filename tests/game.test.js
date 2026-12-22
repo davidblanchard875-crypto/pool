@@ -123,6 +123,30 @@ test('l’historique et les missions IA sont mis à jour', () => {
   assert.match(state.message, /Mission IA/);
 });
 
+test('la prime IA applique sa mission et paie sa récompense', () => {
+  const { api } = createGame();
+  const { state } = api;
+  api.applyGeneratedContent({ id: 'bounty' });
+  api.nextArena();
+  assert.equal(state.bounty.remaining, 3);
+  const scoreBeforeKills = state.score;
+  for (let kill = 0; kill < 3; kill += 1) api.registerEnemyDeath({ x: 0, y: 0, type: 'soldier' });
+  assert.equal(state.bounty, null);
+  assert.equal(state.score, scoreBeforeKills + 600);
+  assert.match(state.message, /Contenu IA terminé/);
+});
+
+test('le contenu IA est journalisé et visible', () => {
+  const { api } = createGame();
+  const { state } = api;
+  api.spawnGeneratedContent();
+  assert.equal(state.contentLog.length, 1);
+  assert.match(state.message, /Contenu IA/);
+  api.render();
+  for (let content = 0; content < 10; content += 1) api.spawnGeneratedContent();
+  assert.ok(state.contentLog.length <= 8);
+});
+
 test('les arènes contiennent des blocs destructibles', () => {
   const { api } = createGame();
   assert.ok(api.getArena().map.some(row => row.includes('D')));

@@ -12,6 +12,7 @@ Ouvrir `index.html` dans un navigateur Windows, sans build ni dépendance extern
 - Pouvoirs/capacités : E ou D-pad bas active la capacité du perso avec un cooldown de 10 secondes. Un coéquipier IA attaque les ennemis ; utiliser une capacité près de lui active une synergie avec soin et boost de dégâts.
 - IA évolutive du coéquipier PNG : observe ton style de jeu, mute ses traits entre les rounds et corrige son rôle (DPS, tank ou soigneur) selon tes PV, ta précision et ton camping. Sa génération est visible dans le HUD.
 - Pack IA avancé : Director AI ajuste la difficulté, les ennemis combinent utility AI et apprentissage par récompenses, A* et prédiction guident leurs déplacements, une escouade génétique évolue entre les rounds, les boss changent de phase et des missions narratives apparaissent.
+- Contenu procédural visible : l’IA génère des renforts, coffres légendaires, boosts, blackouts, primes et soins, avec un journal HUD limité et un sandbox sans accès externe.
 - Décor destructible : POOL utilise sa compétence d’opérateur pour détruire les blocs `D` dans sa direction, avec des débris et un flash. Les murs `#` restent indestructibles.
 - Système de trahison : en cours de round, le coéquipier IA peut rejoindre l’équipe ennemie et devenir un ennemi à éliminer (200 points). La trahison applique aussi un malus aléatoire : -20 PV, -100 points, -10 munitions, ralentissement 10 s ou capacité bloquée 15 s.
 - Butin à la mort des ennemis : PV, munitions, bonus de score ou équipement récupérable automatiquement au contact.

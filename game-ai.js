@@ -202,5 +202,30 @@ const GameAI = (() => {
     return templates[index];
   }
 
-  return { clamp, createDirector, updateDirector, createLearner, chooseAction, learn, createSquad, evolveSquad, chooseSpawnType, findPath, predictPlayer, updateBoss, generateNarrative };
+  function createContentAI() {
+    return { lastId: null, serial: 0 };
+  }
+
+  function generateContent(context = {}, ai = createContentAI(), random = Math.random) {
+    ai = ai || createContentAI();
+    const templates = [
+      { id: 'reinforcements', title: 'Renforts Director', text: 'L’IA a envoyé une escouade d’appoint.' },
+      { id: 'treasure', title: 'Cache légendaire', text: 'Un coffre légendaire apparaît dans l’arène.' },
+      { id: 'allyBoost', title: 'Synergie totale', text: 'Ton coéquipier reçoit un boost de dégâts.' },
+      { id: 'blackout', title: 'Blackout tactique', text: 'L’arène s’obscurcit pendant 5 secondes.' },
+      { id: 'bounty', title: 'Prime des chasseurs', text: 'Élimine 3 ennemis pour 300 points.' },
+      { id: 'heal', title: 'Soin d’urgence', text: 'L’IA restaure 25 PV.' }
+    ];
+    let index;
+    if (context.health < 0.35) index = 5;
+    else if (context.camping >= 0.45) index = 0;
+    else if (context.accuracy >= 0.65) index = 4;
+    else index = Math.floor(random() * templates.length) % templates.length;
+    if (templates[index].id === ai.lastId) index = (index + 1) % templates.length;
+    ai.lastId = templates[index].id;
+    ai.serial += 1;
+    return { ...templates[index], serial: ai.serial };
+  }
+
+  return { clamp, createDirector, updateDirector, createLearner, chooseAction, learn, createSquad, evolveSquad, chooseSpawnType, findPath, predictPlayer, updateBoss, generateNarrative, createContentAI, generateContent };
 })();

@@ -124,7 +124,12 @@
     utilityTimer: 0,
     directorTimer: 10,
     narrativeTimer: 25,
-    mapVersion: 0
+    mapVersion: 0,
+    contentAI: null,
+    contentLog: [],
+    contentTimer: 30,
+    activeContent: null,
+    bounty: null
   };
   let zBuffer = [];
   let audioContext = null;
@@ -359,6 +364,9 @@
     if (!state.director) state.director = GameAI.createDirector();
     if (!state.enemySquad) state.enemySquad = GameAI.createSquad();
     if (!state.enemyLearner) state.enemyLearner = GameAI.createLearner();
+    if (!state.contentAI) state.contentAI = GameAI.createContentAI();
+    state.contentTimer = 30;
+    state.activeContent = null;
     state.mapVersion += 1;
     state.playerHistory = [];
     state.playerHistoryTimer = 0;
@@ -545,6 +553,11 @@
     state.directorTimer = 10;
     state.narrativeTimer = 25;
     state.mapVersion = 0;
+    state.contentAI = GameAI.createContentAI();
+    state.contentLog = [];
+    state.contentTimer = 30;
+    state.activeContent = null;
+    state.bounty = null;
     AntiCheat.reset();
     loadArena(0);
   }
@@ -847,6 +860,19 @@
       state.message = 'Traître éliminé !';
       state.messageTime = 2;
     } else addScore(100);
+    if (state.bounty) {
+      state.bounty.remaining -= 1;
+      if (state.bounty.remaining <= 0) {
+        const reward = state.bounty.reward;
+        state.bounty = null;
+        addScore(reward);
+        state.message = `Contenu IA terminé : +${reward} points`;
+        state.messageTime = 3;
+      } else {
+        state.message = `Prime IA : ${state.bounty.remaining} cible(s) restante(s)`;
+        state.messageTime = 2;
+      }
+    }
   }
 
   function removeEnemy(enemy) {
@@ -1397,6 +1423,41 @@
     state.loot.push({ x: spawn.x, y: spawn.y, type: 'crate', crateType, ttl: 30, rarity: rollRarity() });
   }
 
+  function applyGeneratedContent(content) {
+    if (!content) return;
+    if (content.id === 'reinforcements') {
+      spawnEnemy();
+      spawnEnemy();
+    } else if (content.id === 'treasure') {
+      if (arena && arena.enemySpawns.length) {
+        const spawn = arena.enemySpawns[Math.floor(Math.random() * arena.enemySpawns.length)];
+        state.loot.push({ x: spawn.x, y: spawn.y, type: 'crate', crateType: 'weapon', ttl: 30, rarity: RARITIES[3] });
+      }
+    } else if (content.id === 'allyBoost') {
+      state.damageBoost = Math.max(state.damageBoost, 10);
+      state.synergyActive = Math.max(state.synergyActive, 10);
+    } else if (content.id === 'blackout') {
+      state.blackoutTimer = Math.max(state.blackoutTimer, 5);
+    } else if (content.id === 'bounty') {
+      state.bounty = { remaining: 3, reward: 300 };
+    } else if (content.id === 'heal') {
+      state.health = Math.min(maxHealth(), state.health + 25);
+    }
+  }
+
+  function spawnGeneratedContent() {
+    if (!state.contentAI) state.contentAI = GameAI.createContentAI();
+    const content = GameAI.generateContent(getPlayerObservation(), state.contentAI);
+    state.activeContent = content;
+    state.contentLog = state.contentLog || [];
+    state.contentLog.unshift({ id: content.id, title: content.title, serial: content.serial });
+    if (state.contentLog.length > 8) state.contentLog.pop();
+    applyGeneratedContent(content);
+    state.message = `Contenu IA : ${content.title} — ${content.text}`;
+    state.messageTime = 5;
+    state.contentTimer = 40;
+  }
+
   function updateMatchLoot(dt) {
     state.matchLootTimer -= dt;
     if (state.matchLootTimer <= 0) {
@@ -1711,6 +1772,8 @@
       state.messageTime = 4;
       state.narrativeTimer = 35;
     }
+    state.contentTimer -= dt;
+    if (state.contentTimer <= 0) spawnGeneratedContent();
     updateEnemies(dt);
     if (state.gameOver) return;
     updateTraps(dt);
@@ -1973,6 +2036,18 @@
       ctx.textAlign = 'center';
       ctx.fillStyle = '#ff2bd6';
       ctx.fillText(state.message, width / 2, 60);
+    }
+    if (state.contentLog && state.contentLog.length) {
+      ctx.textAlign = 'center';
+      ctx.font = '14px monospace';
+      ctx.fillStyle = '#ffd34d';
+      ctx.fillText(`IA : ${state.contentLog[0].title}`, width / 2, 90);
+    }
+    if (state.bounty) {
+      ctx.textAlign = 'right';
+      ctx.font = '18px monospace';
+      ctx.fillStyle = '#00f0ff';
+      ctx.fillText(`Prime IA ${state.bounty.remaining} · +${state.bounty.reward}`, width - 16, 330);
     }
     if (state.paused || state.gameOver) {
       ctx.fillStyle = 'rgba(0,0,0,0.65)';
