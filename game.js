@@ -27,6 +27,9 @@
     spawnTimer: 0,
     lastTime: 0,
     arenaIndex: 0,
+    mode: 'classique',
+    mutationTimer: 6,
+    monsterTimer: 10,
     matchTime: 120,
     eventTimer: 20,
     eventActive: null,
@@ -39,7 +42,7 @@
   };
   let zBuffer = [];
   let audioContext = null;
-  const gamepadState = { moveX: 0, moveY: 0, run: false, shootHeld: false, reloadHeld: false, startHeld: false };
+  const gamepadState = { moveX: 0, moveY: 0, run: false, shootHeld: false, reloadHeld: false, startHeld: false, modeHeld: false };
 
   function isWallCell(x, y) {
     if (!map.length || y < 0 || y >= map.length || x < 0 || x >= map[0].length) return true;
@@ -106,6 +109,35 @@
     }
   }
 
+  function toggleMode() {
+    state.mode = state.mode === 'mutation' ? 'classique' : 'mutation';
+    loadArena(state.arenaIndex);
+    state.message = state.mode === 'mutation' ? 'Mode Mutation activé !' : 'Mode Classique activé !';
+    state.messageTime = 2;
+  }
+
+  function mutateArena() {
+    const size = map.length;
+    const changes = 4 + Math.floor(Math.random() * 4);
+    for (let i = 0; i < changes; i += 1) {
+      const x = 1 + Math.floor(Math.random() * (size - 2));
+      const y = 1 + Math.floor(Math.random() * (size - 2));
+      if (Math.hypot(x + 0.5 - state.posX, y + 0.5 - state.posY) < 2) continue;
+      if (state.enemies.some(enemy => Math.hypot(enemy.x - (x + 0.5), enemy.y - (y + 0.5)) < 1)) continue;
+      const current = map[y][x];
+      if (current === '.') map[y][x] = Math.random() < 0.5 ? '#' : 'S';
+      else map[y][x] = '.';
+    }
+    arena.traps = [];
+    for (let y = 1; y < size - 1; y += 1) {
+      for (let x = 1; x < size - 1; x += 1) {
+        if (map[y][x] === 'S' || map[y][x] === 'F') arena.traps.push({ x, y, type: map[y][x] });
+      }
+    }
+    state.message = 'Arène en mutation !';
+    state.messageTime = 2;
+  }
+
   function loadArena(index) {
     state.arenaIndex = ((index % ArenaSystem.count) + ArenaSystem.count) % ArenaSystem.count;
     arena = ArenaSystem.generate(state.arenaIndex);
@@ -118,6 +150,8 @@
     state.wave = 1;
     state.enemies = [];
     state.matchTime = 120;
+    state.mutationTimer = 6;
+    state.monsterTimer = 10;
     state.eventTimer = 20;
     state.eventActive = null;
     state.eventTime = 0;
@@ -148,12 +182,21 @@
   function spawnEnemy() {
     if (!arena || !arena.enemySpawns.length) return;
     const spawn = arena.enemySpawns[Math.floor(Math.random() * arena.enemySpawns.length)];
-    state.enemies.push({ x: spawn.x, y: spawn.y, hp: 100, cooldown: 0 });
+    const monster = state.mode === 'mutation';
+    state.enemies.push({
+      x: spawn.x,
+      y: spawn.y,
+      hp: monster ? 150 : 100,
+      cooldown: 0,
+      type: monster ? 'monster' : 'soldier',
+      speed: monster ? 1.2 : null,
+      damage: monster ? 15 : 10
+    });
   }
 
   function spawnWave() {
     if (!arena) return;
-    const count = Math.min(2 + state.wave, arena.enemySpawns.length);
+    const count = state.mode === 'mutation' ? Math.min(1 + state.wave, arena.enemySpawns.length) : Math.min(2 + state.wave, arena.enemySpawns.length);
     for (let i = 0; i < count; i += 1) spawnEnemy();
     state.spawnTimer = 0;
   }
@@ -180,6 +223,7 @@
       gamepadState.shootHeld = false;
       gamepadState.reloadHeld = false;
       gamepadState.startHeld = false;
+      gamepadState.modeHeld = false;
       return;
     }
     const deadzone = 0.18;
@@ -213,6 +257,9 @@
       }
     }
     gamepadState.startHeld = startPressed;
+    const modePressed = Boolean(pad.buttons[3] && pad.buttons[3].pressed);
+    if (modePressed && !gamepadState.modeHeld) toggleMode();
+    gamepadState.modeHeld = modePressed;
   }
 
   function updatePlayer(dt) {
@@ -353,14 +400,14 @@
       const distance = Math.hypot(dx, dy);
       enemy.cooldown -= dt;
       if (distance > 0.55) {
-        const speed = (0.7 + state.wave * 0.08) * dt;
+        const speed = (enemy.speed || 0.7 + state.wave * 0.08) * dt;
         const moveX = dx / distance * speed;
         const moveY = dy / distance * speed;
         if (canMove(enemy.x + moveX, enemy.y)) enemy.x += moveX;
         if (canMove(enemy.x, enemy.y + moveY)) enemy.y += moveY;
       }
       if (distance < 0.75 && enemy.cooldown <= 0) {
-        state.health -= 10;
+        state.health -= enemy.damage || 10;
         enemy.cooldown = 1;
         playTone(90, 0.12, 'sawtooth');
         if (state.health <= 0) endGame();
@@ -385,6 +432,22 @@
       if (state.eventTime <= 0) state.eventActive = null;
     }
     if (state.trapBoost > 0) state.trapBoost -= dt;
+    if (state.mode === 'mutation') {
+      state.mutationTimer -= dt;
+      if (state.mutationTimer <= 0) {
+        mutateArena();
+        state.mutationTimer = 6;
+      }
+      state.monsterTimer -= dt;
+      if (state.monsterTimer <= 0) {
+        if (state.enemies.length < 6) {
+          spawnEnemy();
+          state.message = 'Monstre arrived !';
+          state.messageTime = 2;
+        }
+        state.monsterTimer = 10;
+      }
+    }
     state.shootCooldown = Math.max(0, state.shootCooldown - dt);
     state.muzzle = Math.max(0, state.muzzle - dt);
     state.recoil = Math.max(0, state.recoil - dt * 0.5);
@@ -419,14 +482,14 @@
     const transformY = inverseDeterminant * (-planeY * spriteX + planeX * spriteY);
     if (transformY <= 0.1) return;
     const screenX = canvas.width / 2 * (1 + transformX / transformY);
-    const size = Math.abs(canvas.height / transformY) * 0.65;
+    const size = Math.abs(canvas.height / transformY) * (enemy.type === 'monster' ? 0.8 : 0.65);
     if (screenX < -size || screenX > canvas.width + size) return;
     const column = Math.max(0, Math.min(canvas.width - 1, Math.floor(screenX)));
     if (transformY > zBuffer[column]) return;
     const top = canvas.height / 2 - size / 2;
-    ctx.fillStyle = '#b52b2b';
+    ctx.fillStyle = enemy.type === 'monster' ? '#7a2bd4' : '#b52b2b';
     ctx.fillRect(screenX - size * 0.22, top + size * 0.25, size * 0.44, size * 0.65);
-    ctx.fillStyle = '#e05a4a';
+    ctx.fillStyle = enemy.type === 'monster' ? '#b26bff' : '#e05a4a';
     ctx.fillRect(screenX - size * 0.16, top, size * 0.32, size * 0.28);
     ctx.fillStyle = '#111';
     ctx.fillRect(screenX - size * 0.12, top + size * 0.08, size * 0.24, size * 0.06);
@@ -496,6 +559,7 @@
     ctx.textAlign = 'right';
     ctx.fillText(`Anti-campeur ${campPercent}%`, width - 16, 28);
     if (state.eventActive) ctx.fillText(`Événement ${state.eventActive} ${Math.ceil(state.eventTime)}s`, width - 16, 54);
+    ctx.fillText(`Mode ${state.mode}`, width - 16, 80);
     if (state.reloading > 0) {
       ctx.textAlign = 'left';
       ctx.fillText('RECHARGEMENT...', 16, 184);
@@ -548,6 +612,7 @@
     const key = event.key.toLowerCase();
     state.keys[key] = true;
     if (key === 'r') startReload();
+    if (key === 'm') toggleMode();
     if (event.code === 'Space') {
       shoot();
       event.preventDefault();
