@@ -8,7 +8,7 @@
 html, body { margin: 0; height: 100%; overflow: hidden; background: #090014; color: #fff; font-family: monospace; }
 canvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
 #help { position: fixed; left: 12px; bottom: 12px; background: #000a; padding: 8px; font-size: 14px; pointer-events: none; }
-#character-select { position: fixed; inset: 0; background: #090014ee; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 10; }
+#character-select { position: fixed; inset: 0; background: #090014ee; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 10; overflow: auto; padding: 20px; box-sizing: border-box; }
 #character-select h1 { color: #ff2bd6; text-shadow: 0 0 18px #ff2bd6; }
 #character-select .cards { display: flex; flex-wrap: wrap; gap: 20px; justify-content: center; }
 .character-card { width: 220px; background: #111a; border: 2px solid #00f0ff; color: #fff; padding: 10px; cursor: pointer; font-family: monospace; }
@@ -45,15 +45,26 @@ canvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
       <strong>3. POOL</strong>
       <span>Opérateur · 100 PV · démolition + soin</span>
     </button>
+    <button class="character-card" data-character="ghost">
+      <img src="characters/ghost.svg" alt="Fantôme">
+      <strong>4. Fantôme</strong>
+      <span>Téléportation · 90 PV · traverse les murs</span>
+    </button>
+    <button class="character-card" data-character="magician">
+      <img src="characters/magician.svg" alt="Magicien">
+      <strong>5. Magicien</strong>
+      <span>Invocation · 100 PV · pixie, dragon et golem</span>
+    </button>
   </div>
   <a href="pvp.html" style="color:#00f0ff;margin-top:20px">Duel local PvP</a>
 </div>
-<div id="help">WASD/souris ou manette · Ctrl/L3 escalade · F/clic stick droit dual wield · E capacité/opérateur · G/H utilitaire · C C4 · Tab mode · M/Y mutation · P persos · K graphisme<br>A/RT tirer · B recharger · X utilitaire · LT C4 · D-pad bas capacité · Start pause</div>
+<div id="help">WASD/souris ou manette · Ctrl/L3 escalade · T/L3+R3 compétence · E activer · 4/5/6/0 arbre perso · F/clic stick droit dual wield · G/H utilitaire · C C4 · Tab mode · P persos · K graphisme<br>A/RT tirer · B recharger · X utilitaire · LT C4 · D-pad bas capacité · D-pad G+D nœud exclusif · Start pause</div>
 <script src="anticheat.js"></script>
 <script src="arenas.js"></script>
 <script src="weapons.js"></script>
 <script src="ai.js"></script>
 <script src="game-ai.js"></script>
+<script src="abilities.js"></script>
 <script src="game.js"></script>
 </body>
 </html>

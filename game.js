@@ -9,9 +9,14 @@
   const CHARACTERS = {
     gwaenosaure: { name: 'Gwaenosaure', health: 80, speed: 1.2, damage: 1.1, utility: 3, portrait: 'characters/gwaenosaure.png' },
     'the-ironic-mask': { name: 'The Ironic Mask', health: 120, speed: 0.9, damage: 1.25, utility: 1, portrait: 'characters/the-ironic-mask.jpg' },
-    pool: { name: 'POOL', health: 100, speed: 1, damage: 1, utility: 2, portrait: 'characters/pool.png' }
+    pool: { name: 'POOL', health: 100, speed: 1, damage: 1, utility: 2, portrait: 'characters/pool.png' },
+    ghost: { name: 'Fantôme', health: 90, speed: 1.15, damage: 1, utility: 2, portrait: 'characters/ghost.svg' },
+    magician: { name: 'Magicien', health: 100, speed: 1, damage: 1.05, utility: 2, portrait: 'characters/magician.svg' }
   };
-  const CHARACTER_ORDER = ['gwaenosaure', 'the-ironic-mask', 'pool'];
+  const CHARACTER_ORDER = ['gwaenosaure', 'the-ironic-mask', 'pool', 'ghost', 'magician'];
+  const CHARACTER_ABILITIES = { gwaenosaure: 'dash', 'the-ironic-mask': 'shield', pool: 'demolition', ghost: 'teleport', magician: 'summon' };
+  const PRIMARY_ABILITY_NAMES = { dash: 'Dash Néon', shield: 'Bouclier', demolition: 'Démolition', teleport: 'Téléportation', summon: 'Invocation' };
+  const PRIMARY_ABILITY_RARITY = { dash: 0, shield: 1, demolition: 2, teleport: 2, summon: 3 };
   const RARITIES = [
     { id: 'common', name: 'Commun', color: '#9aa0a6', multiplier: 1 },
     { id: 'rare', name: 'Rare', color: '#2b7ad9', multiplier: 1.5 },
@@ -68,6 +73,10 @@
     characterIndex: 2,
     abilityCooldown: 0,
     abilityActive: 0,
+    abilityIndex: 0,
+    shieldTimer: 0,
+    hasteTimer: 0,
+    naniteTimer: 0,
     synergyActive: 0,
     damageBoost: 0,
     slowTimer: 0,
@@ -76,6 +85,7 @@
     skillPoints: 0,
     nextSkillAt: 5,
     skills: { vitality: 0, damage: 0, cooldown: 0 },
+    exclusiveSkills: [],
     bonusHealth: 0,
     bonusDamage: 0,
     bonusCooldownReduction: 0,
@@ -91,14 +101,16 @@
     allyObservationTimer: 0,
     allyRoleTimer: 0,
     allyTraitorTimer: 30,
+    summons: [],
     loot: [],
     matchLootTimer: 25,
     gameMode: 'elimination',
     loadout: ['pulse9', 'swift9'],
     currentSlot: 0,
     ammoByWeapon: {},
-    utilityAmmo: { pulse: 2, semtex: 2, molotov: 2, flashbang: 2, c4: 2 },
+    utilityAmmo: makeUtilityAmmo(2),
     activeGrenades: [],
+    gasZones: [],
     meleeCooldown: 0,
     kills: 0,
     roundShots: 0,
@@ -140,6 +152,8 @@
     moveY: 0,
     run: false,
     climbHeld: false,
+    abilityCycleHeld: false,
+    treeHeld: false,
     shootHeld: false,
     reloadHeld: false,
     startHeld: false,
@@ -333,6 +347,12 @@
     }
   }
 
+  function makeUtilityAmmo(count) {
+    const ammo = { c4: count };
+    for (const type of UTILITY_TYPES) ammo[type] = count;
+    return ammo;
+  }
+
   function currentWeaponId() {
     return state.loadout[state.currentSlot];
   }
@@ -341,8 +361,18 @@
     return WEAPONS[currentWeaponId()];
   }
 
+  function currentUtilityName() {
+    const spec = GRENADE_SPECS[state.utility];
+    return spec ? spec.name : state.utility;
+  }
+
   function maxHealth() {
     return CHARACTERS[state.character].health + state.bonusHealth + (state.faction === 'iron' ? 20 : 0);
+  }
+
+  function damagePlayer(amount) {
+    state.health -= amount * (state.shieldTimer > 0 ? 0.35 : 1);
+    if (state.health <= 0) endGame();
   }
 
   function checkUnlocks() {
@@ -426,14 +456,18 @@
       };
     }
     const utilityCount = CHARACTERS[state.character].utility + (state.faction === 'void' ? 1 : 0);
-    state.utilityAmmo = { pulse: utilityCount, semtex: utilityCount, molotov: utilityCount, flashbang: utilityCount, c4: utilityCount };
+    state.utilityAmmo = makeUtilityAmmo(utilityCount);
     state.activeGrenades = [];
     state.fireZones = [];
+    state.gasZones = [];
     state.activeC4 = [];
     state.debris = [];
     state.demolitionFlash = 0;
     state.abilityCooldown = 0;
     state.abilityActive = 0;
+    state.shieldTimer = 0;
+    state.hasteTimer = 0;
+    state.naniteTimer = 0;
     state.synergyActive = 0;
     state.damageBoost = 0;
     state.slowTimer = 0;
@@ -441,12 +475,13 @@
     state.malusTimer = 0;
     const characterIndex = CHARACTER_ORDER.indexOf(state.character);
     const allyId = CHARACTER_ORDER[(characterIndex + 1) % CHARACTER_ORDER.length];
-    const allyRoles = { gwaenosaure: 'dps', 'the-ironic-mask': 'tank', pool: 'healer' };
+    const allyRoles = { gwaenosaure: 'dps', 'the-ironic-mask': 'tank', pool: 'healer', ghost: 'dps', magician: 'healer' };
     if (!state.allyAI || state.allyAI.id !== allyId) {
       state.allyAI = EvolutionaryAI.createProfile(allyId, allyRoles[allyId]);
     }
     state.ally = { id: allyId, role: EvolutionaryAI.chooseRole(state.allyAI), x: state.posX + 1, y: state.posY, cooldown: 0 };
     state.allyTraitorTimer = 30;
+    state.summons = [];
     state.loot = [];
     state.matchLootTimer = 25;
     spawnMatchLoot();
@@ -552,6 +587,7 @@
     state.skillPoints = 0;
     state.nextSkillAt = 5;
     state.skills = { vitality: 0, damage: 0, cooldown: 0 };
+    state.exclusiveSkills = [];
     state.bonusHealth = 0;
     state.bonusDamage = 0;
     state.bonusCooldownReduction = 0;
@@ -560,6 +596,8 @@
     state.reputationTier = 0;
     state.blackoutTimer = 0;
     state.allyAI = null;
+    state.abilityIndex = 0;
+    state.summons = [];
     state.allyKills = 0;
     state.allyObservationTimer = 0;
     state.allyRoleTimer = 0;
@@ -755,6 +793,8 @@
       gamepadState.moveY = 0;
       gamepadState.run = false;
       gamepadState.climbHeld = false;
+      gamepadState.abilityCycleHeld = false;
+      gamepadState.treeHeld = false;
       gamepadState.shootHeld = false;
       gamepadState.reloadHeld = false;
       gamepadState.startHeld = false;
@@ -775,6 +815,8 @@
       gamepadState.moveX = 0;
       gamepadState.moveY = 0;
       gamepadState.climbHeld = false;
+      gamepadState.abilityCycleHeld = false;
+      gamepadState.treeHeld = false;
       return;
     }
     if (state.characterSelect) {
@@ -797,7 +839,12 @@
     gamepadState.moveX = leftX;
     gamepadState.moveY = leftY;
     gamepadState.run = Boolean(pad.buttons[10] && pad.buttons[10].pressed);
-    const climbPressed = Boolean(pad.buttons[10] && pad.buttons[10].pressed);
+    const climbButton = Boolean(pad.buttons[10] && pad.buttons[10].pressed);
+    const dualButton = Boolean(pad.buttons[11] && pad.buttons[11].pressed);
+    const abilityCyclePressed = climbButton && dualButton;
+    if (abilityCyclePressed && !gamepadState.abilityCycleHeld) cycleAbility();
+    gamepadState.abilityCycleHeld = abilityCyclePressed;
+    const climbPressed = climbButton && !dualButton;
     if (climbPressed && !gamepadState.climbHeld) toggleClimb();
     gamepadState.climbHeld = climbPressed;
     state.angle += rightX * dt * 2.8;
@@ -836,10 +883,15 @@
     const gameModePressed = Boolean(pad.buttons[8] && pad.buttons[8].pressed);
     if (gameModePressed && !gamepadState.gameModeHeld) cycleGameMode();
     gamepadState.gameModeHeld = gameModePressed;
-    const dpadPressed = Boolean((pad.buttons[14] && pad.buttons[14].pressed) || (pad.buttons[15] && pad.buttons[15].pressed));
+    const treeLeft = Boolean(pad.buttons[14] && pad.buttons[14].pressed);
+    const treeRight = Boolean(pad.buttons[15] && pad.buttons[15].pressed);
+    const treePressed = treeLeft && treeRight;
+    if (treePressed && !gamepadState.treeHeld) unlockNextExclusiveSkill();
+    gamepadState.treeHeld = treePressed;
+    const dpadPressed = (treeLeft || treeRight) && !treePressed;
     if (dpadPressed && !gamepadState.dpadHeld) switchSlot();
     gamepadState.dpadHeld = dpadPressed;
-    const dualPressed = Boolean(pad.buttons[11] && pad.buttons[11].pressed);
+    const dualPressed = dualButton && !climbButton;
     if (dualPressed && !gamepadState.dualHeld) toggleDualWield();
     gamepadState.dualHeld = dualPressed;
     const utilityPressed = Boolean(pad.buttons[12] && pad.buttons[12].pressed);
@@ -878,7 +930,7 @@
     const strafe = Math.max(-1, Math.min(1, keyboardStrafe + gamepadState.moveX));
     if (!forward && !strafe) return;
     const length = Math.hypot(forward, strafe);
-    const speed = (state.keys.shift || gamepadState.run ? 4 : 2.5) * CHARACTERS[state.character].speed * (state.slowTimer > 0 ? 0.6 : 1) * dt / length;
+    const speed = (state.keys.shift || gamepadState.run ? 4 : 2.5) * CHARACTERS[state.character].speed * (state.slowTimer > 0 ? 0.6 : 1) * (state.hasteTimer > 0 ? 1.5 : 1) * dt / length;
     const dx = (Math.cos(state.angle) * forward + Math.cos(state.angle + Math.PI / 2) * strafe) * speed;
     const dy = (Math.sin(state.angle) * forward + Math.sin(state.angle + Math.PI / 2) * strafe) * speed;
     tryMove(dx, dy);
@@ -949,7 +1001,7 @@
       const pointBlank = distance < 0.001;
       const difference = pointBlank ? 0 : Math.abs(normalizeAngle(Math.atan2(dy, dx) - angle));
       if ((pointBlank || difference < Math.atan2(0.45, distance) + 0.02) && distance < targetDistance) {
-        const wall = pointBlank || state.climbMode || state.posZ > 0.65
+        const wall = pointBlank || weapon.pierce || state.climbMode || state.posZ > 0.65
           ? { distance: Infinity }
           : castRay(dx / distance, dy / distance);
         if (wall.distance > distance) {
@@ -974,11 +1026,11 @@
       }
       if (target.hp <= 0) removeEnemy(target);
     }
-    if (target) return { hit: true, perfect, x: target.x, y: target.y };
+    if (target) return { hit: true, perfect, x: target.x, y: target.y, target };
     return { hit: false, perfect: false, x: state.posX + dirX * 5, y: state.posY + dirY * 5 };
   }
 
-  function explodeAt(x, y, weapon) {
+  function explodeAt(x, y, weapon, hurtPlayer = true) {
     const remaining = [];
     for (const enemy of state.enemies) {
       const distance = Math.hypot(enemy.x - x, enemy.y - y);
@@ -988,9 +1040,64 @@
     }
     state.enemies = remaining;
     const playerDistance = Math.hypot(state.posX - x, state.posY - y);
-    if (playerDistance < weapon.explosion) state.health -= 30 * (1 - playerDistance / weapon.explosion);
+    if (hurtPlayer && playerDistance < weapon.explosion) damagePlayer(30 * (1 - playerDistance / weapon.explosion));
     playTone(80, 0.2, 'sawtooth');
     if (state.health <= 0) endGame();
+  }
+
+  function hackEnemies(x, y, radius, duration) {
+    let count = 0;
+    for (const enemy of state.enemies) {
+      if (Math.hypot(enemy.x - x, enemy.y - y) <= radius) {
+        enemy.hacked = Math.max(enemy.hacked || 0, duration);
+        count += 1;
+      }
+    }
+    state.message = count ? `Piratage : ${count} ennemi(s) neutralisé(s)` : 'Piratage : aucune cible';
+    state.messageTime = 2;
+    return count;
+  }
+
+  function applyWeaponEffect(weapon, result) {
+    if (!weapon.effect || !result) return;
+    const x = result.x;
+    const y = result.y;
+    if (weapon.effect === 'chain') {
+      const source = result.target;
+      if (!source) return;
+      const targets = state.enemies
+        .filter(enemy => enemy !== source && Math.hypot(enemy.x - source.x, enemy.y - source.y) < 4)
+        .slice(0, 3);
+      for (const enemy of targets) {
+        enemy.hp -= weapon.damage * 0.45;
+        enemy.slowTimer = Math.max(enemy.slowTimer || 0, 2);
+      }
+      if (targets.length) state.message = `Tesla : ${targets.length} chaîne(s) !`;
+    } else if (weapon.effect === 'slow') {
+      for (const enemy of state.enemies) {
+        if (Math.hypot(enemy.x - x, enemy.y - y) < 2) enemy.slowTimer = Math.max(enemy.slowTimer || 0, 3);
+      }
+    } else if (weapon.effect === 'gas') {
+      state.gasZones = state.gasZones || [];
+      state.gasZones.push({ x, y, time: 4, radius: 1.8, type: 'toxic' });
+    } else if (weapon.effect === 'sleep' || weapon.effect === 'blind' || weapon.effect === 'confetti') {
+      const duration = weapon.effect === 'sleep' ? 4 : weapon.effect === 'confetti' ? 2 : 3;
+      for (const enemy of state.enemies) {
+        if (Math.hypot(enemy.x - x, enemy.y - y) < 2) enemy.blind = Math.max(enemy.blind || 0, duration);
+      }
+      if (weapon.effect === 'confetti') state.message = 'Poulet Rubber : confettis !';
+    } else if (weapon.effect === 'hack' || weapon.effect === 'emp') {
+      hackEnemies(x, y, weapon.effect === 'emp' ? 5 : 3, weapon.effect === 'emp' ? 5 : 4);
+      if (weapon.effect === 'emp') state.blackoutTimer = Math.max(state.blackoutTimer, 2);
+    } else if (weapon.effect === 'burn') {
+      state.fireZones.push({ x, y, time: 3, radius: 1.2 });
+    } else if (weapon.effect === 'cluster') {
+      for (let i = 0; i < 5; i += 1) {
+        const angle = Math.PI * 2 * i / 5;
+        explodeAt(x + Math.cos(angle) * 1.2, y + Math.sin(angle) * 1.2, { explosion: 1.2, damage: weapon.damage * 0.35 });
+      }
+      state.message = 'Cluster Cupid : essaim explosif !';
+    }
   }
 
   function fireSlot(slot) {
@@ -1022,10 +1129,12 @@
       if (result.hit) anyHit = true;
       if (result.perfect) perfect = true;
       if (weapon.explosion) explodeAt(result.x, result.y, weapon);
+      applyWeaponEffect(weapon, result);
     }
     state.roundShots += 1;
     if (anyHit) state.roundHits += 1;
     AntiCheat.registerShot(anyHit, perfect);
+    removeDeadEnemies();
   }
 
   function shoot() {
@@ -1074,14 +1183,15 @@
     if (state.paused || state.gameOver) return;
     const index = UTILITY_TYPES.indexOf(state.utility);
     state.utility = UTILITY_TYPES[(index + 1) % UTILITY_TYPES.length];
-    state.message = `Utilitaire : ${state.utility}`;
+    state.message = `Utilitaire : ${currentUtilityName()}`;
     state.messageTime = 1.5;
   }
 
   function throwGrenade() {
     if (state.paused || state.gameOver) return;
     const type = state.utility;
-    if (state.utilityAmmo[type] <= 0) return;
+    const spec = GRENADE_SPECS[type];
+    if (!spec || state.utilityAmmo[type] <= 0) return;
     state.utilityAmmo[type] -= 1;
     let x = state.posX + Math.cos(state.angle) * 3;
     let y = state.posY + Math.sin(state.angle) * 3;
@@ -1091,20 +1201,34 @@
     }
     if (type === 'flashbang') {
       for (const enemy of state.enemies) {
-        if (Math.hypot(enemy.x - state.posX, enemy.y - state.posY) < 4) enemy.blind = 3;
+        if (Math.hypot(enemy.x - state.posX, enemy.y - state.posY) < spec.radius) enemy.blind = Math.max(enemy.blind || 0, spec.blind);
       }
-      state.message = 'Flashbang : ennemis aveugles !';
+      state.message = `${spec.name} : ennemis aveugles !`;
       state.messageTime = 2;
       return;
     }
-    if (type === 'molotov') {
-      state.fireZones.push({ x, y, time: 5, radius: 1.5 });
-      state.message = 'Molotov : zone de feu !';
+    if (spec.zone === 'fire') {
+      state.fireZones.push({ x, y, time: spec.time, radius: spec.radius });
+      state.message = `${spec.name} : zone de feu !`;
       state.messageTime = 2;
       return;
     }
-    const grenade = { x, y, timer: type === 'semtex' ? 2 : 1.5, type, target: null };
-    if (type === 'semtex') {
+    if (spec.zone === 'toxic' || spec.zone === 'smoke') {
+      state.gasZones = state.gasZones || [];
+      state.gasZones.push({ x, y, time: spec.time, radius: spec.radius, type: spec.zone });
+      state.message = `${spec.name} : zone ${spec.zone === 'toxic' ? 'toxique' : 'fumée'} !`;
+      state.messageTime = 2;
+      return;
+    }
+    if (type === 'emp') {
+      const count = hackEnemies(state.posX, state.posY, spec.radius, spec.hack);
+      state.blackoutTimer = Math.max(state.blackoutTimer, 2);
+      state.message = `Grenade EMP : ${count} ennemi(s) piraté(s) !`;
+      state.messageTime = 2;
+      return;
+    }
+    const grenade = { x, y, timer: spec.timer, type, target: null };
+    if (spec.target) {
       let best = null;
       let bestDifference = 0.2;
       for (const enemy of state.enemies) {
@@ -1124,7 +1248,7 @@
       }
     }
     state.activeGrenades.push(grenade);
-    state.message = `Grenade ${type} lancée !`;
+    state.message = `Grenade ${spec.name} lancée !`;
     state.messageTime = 1.5;
   }
 
@@ -1145,11 +1269,21 @@
         grenade.y = grenade.target.y;
       }
       if (grenade.timer <= 0) {
-        const damage = grenade.type === 'semtex' ? 120 : 80;
-        const radius = grenade.type === 'semtex' ? 2 : 2.5;
-        explodeAt(grenade.x, grenade.y, { explosion: radius, damage });
+        const spec = GRENADE_SPECS[grenade.type] || { name: grenade.type, damage: 80, radius: 2.5 };
+        explodeAt(grenade.x, grenade.y, { explosion: spec.radius, damage: spec.damage });
+        if (spec.cluster) {
+          for (let i = 0; i < 5; i += 1) {
+            const angle = Math.PI * 2 * i / 5;
+            explodeAt(grenade.x + Math.cos(angle) * 1.2, grenade.y + Math.sin(angle) * 1.2, { explosion: 1.2, damage: 35 });
+          }
+        }
+        if (spec.blind) {
+          for (const enemy of state.enemies) {
+            if (Math.hypot(enemy.x - grenade.x, enemy.y - grenade.y) < spec.radius) enemy.blind = Math.max(enemy.blind || 0, spec.blind);
+          }
+        }
         state.trapBoost = 5;
-        state.message = `Grenade ${grenade.type} explosée !`;
+        state.message = `Grenade ${spec.name} explosée !`;
         state.messageTime = 2;
       } else remaining.push(grenade);
     }
@@ -1161,12 +1295,33 @@
         if (Math.hypot(enemy.x - zone.x, enemy.y - zone.y) < zone.radius) enemy.hp -= 20 * dt;
       }
       if (Math.hypot(state.posX - zone.x, state.posY - zone.y) < zone.radius) {
-        state.health -= 10 * dt;
-        if (state.health <= 0) endGame();
+        damagePlayer(10 * dt);
       }
       if (zone.time > 0) zones.push(zone);
     }
     state.fireZones = zones;
+    const gasZones = [];
+    for (const zone of state.gasZones || []) {
+      zone.time -= dt;
+      for (const enemy of state.enemies) {
+        if (Math.hypot(enemy.x - zone.x, enemy.y - zone.y) >= zone.radius) continue;
+        if (zone.type === 'toxic') enemy.hp -= 14 * dt;
+        else if (zone.type === 'void') {
+          const dx = zone.x - enemy.x;
+          const dy = zone.y - enemy.y;
+          const distance = Math.hypot(dx, dy) || 1;
+          const step = Math.min(2 * dt, distance);
+          const nextX = enemy.x + dx / distance * step;
+          const nextY = enemy.y + dy / distance * step;
+          if (canMove(nextX, enemy.y)) enemy.x = nextX;
+          if (canMove(enemy.x, nextY)) enemy.y = nextY;
+          enemy.hp -= 10 * dt;
+          enemy.slowTimer = Math.max(enemy.slowTimer || 0, 0.5);
+        } else enemy.blind = Math.max(enemy.blind || 0, 0.6);
+      }
+      if (zone.time > 0) gasZones.push(zone);
+    }
+    state.gasZones = gasZones;
     if (state.gameOver) return;
     removeDeadEnemies();
     const c4Remaining = [];
@@ -1220,6 +1375,40 @@
     state.messageTime = 2;
   }
 
+  function unlockExclusiveSkill(index) {
+    if (state.paused || state.gameOver) return;
+    const tree = CHARACTER_SKILL_TREE[state.character] || [];
+    const node = tree[index];
+    if (!node) return;
+    state.exclusiveSkills = state.exclusiveSkills || [];
+    if (state.exclusiveSkills.includes(node.id)) {
+      state.message = `${node.name} est déjà débloqué`;
+      state.messageTime = 2;
+      return;
+    }
+    const previous = tree[index - 1];
+    if (previous && !state.exclusiveSkills.includes(previous.id)) {
+      state.message = `Arbre ${CHARACTERS[state.character].name} : débloquez d’abord ${previous.name}`;
+      state.messageTime = 2;
+      return;
+    }
+    if (state.skillPoints < node.cost) {
+      state.message = `Arbre ${CHARACTERS[state.character].name} : ${node.cost} point(s) requis`;
+      state.messageTime = 2;
+      return;
+    }
+    state.skillPoints -= node.cost;
+    state.exclusiveSkills.push(node.id);
+    state.message = `Arbre ${CHARACTERS[state.character].name} : ${node.name} débloqué !`;
+    state.messageTime = 3;
+  }
+
+  function unlockNextExclusiveSkill() {
+    const tree = CHARACTER_SKILL_TREE[state.character] || [];
+    const next = tree.findIndex(node => !(state.exclusiveSkills || []).includes(node.id));
+    if (next >= 0) unlockExclusiveSkill(next);
+  }
+
   function triggerEvent() {
     let event = arena.event;
     const roll = Math.random();
@@ -1239,7 +1428,7 @@
       state.health = Math.min(maxHealth(), state.health + 25);
       for (const id of Object.keys(WEAPONS)) state.ammoByWeapon[id] = WEAPONS[id].ammo;
       const utilityCount = CHARACTERS[state.character].utility + (state.faction === 'void' ? 1 : 0);
-      state.utilityAmmo = { pulse: utilityCount, semtex: utilityCount, molotov: utilityCount, flashbang: utilityCount, c4: utilityCount };
+      state.utilityAmmo = makeUtilityAmmo(utilityCount);
       state.message = 'Bonus : vie, munitions et grenades !';
     } else if (event === 'blackout') {
       state.blackoutTimer = 5;
@@ -1261,8 +1450,7 @@
     for (const trap of arena.traps) {
       const distance = Math.hypot(state.posX - (trap.x + 0.5), state.posY - (trap.y + 0.5));
       if (distance < 1.3) {
-        state.health -= (state.trapBoost > 0 ? 18 : 8) * dt;
-        if (state.health <= 0) endGame();
+        damagePlayer((state.trapBoost > 0 ? 18 : 8) * dt);
       }
     }
     if (state.gameOver) return;
@@ -1290,7 +1478,7 @@
         state.messageTime = 2;
         state.campWarned = true;
       }
-      state.health -= (state.eventActive === 'zone' ? 10 : 5) * dt;
+      damagePlayer((state.eventActive === 'zone' ? 10 : 5) * dt);
       if (state.campTime > 12) {
         spawnEnemy();
         state.message = 'Ennemi anti-campeur envoyé !';
@@ -1344,11 +1532,301 @@
     state.messageTime = 3;
   }
 
+  function abilityDefinition(id) {
+    return ABILITY_TYPES.find(ability => ability.id === id) || (CHARACTER_SKILL_TREE[state.character] || []).find(ability => ability.id === id);
+  }
+
+  function abilityRarity(id) {
+    const definition = abilityDefinition(id);
+    return definition ? definition.rarity : PRIMARY_ABILITY_RARITY[id] || 0;
+  }
+
+  function abilityPower(id) {
+    return RARITIES[abilityRarity(id)].multiplier;
+  }
+
+  function abilityIds() {
+    const primary = CHARACTER_ABILITIES[state.character] || 'dash';
+    const exclusive = (CHARACTER_SKILL_TREE[state.character] || [])
+      .filter(ability => (state.exclusiveSkills || []).includes(ability.id))
+      .map(ability => ability.id);
+    const unlocked = ABILITY_TYPES.filter(ability => state.score >= ability.unlock).map(ability => ability.id);
+    return [primary, ...exclusive, ...unlocked];
+  }
+
+  function currentAbilityId() {
+    const ids = abilityIds();
+    return ids[(state.abilityIndex || 0) % ids.length];
+  }
+
+  function currentAbilityName() {
+    const id = currentAbilityId();
+    const definition = abilityDefinition(id);
+    return definition ? definition.name : PRIMARY_ABILITY_NAMES[id] || id;
+  }
+
+  function cycleAbility() {
+    if (state.paused || state.gameOver) return;
+    const ids = abilityIds();
+    state.abilityIndex = ((state.abilityIndex || 0) + 1) % ids.length;
+    const rarity = RARITIES[abilityRarity(currentAbilityId())];
+    state.message = `Compétence : ${currentAbilityName()} [${rarity.name}]`;
+    state.messageTime = 2;
+  }
+
+  function teleportPlayer(distance, label) {
+    const originX = state.posX;
+    const originY = state.posY;
+    let destination = null;
+    for (let step = distance; step >= 1; step -= 0.5) {
+      const x = originX + Math.cos(state.angle) * step;
+      const y = originY + Math.sin(state.angle) * step;
+      if (canClimbMove(x, y) && canMove(x, y)) {
+        destination = { x, y };
+        break;
+      }
+    }
+    if (!destination) {
+      state.message = `${label} : aucun portail libre`;
+      state.messageTime = 2;
+      return false;
+    }
+    state.posX = destination.x;
+    state.posY = destination.y;
+    state.posZ = 0;
+    state.climbMode = false;
+    spawnDebris(originX, originY, 8);
+    spawnDebris(destination.x, destination.y, 8);
+    state.demolitionFlash = 0.25;
+    state.message = `${label} : téléportation à travers les murs !`;
+    state.messageTime = 2;
+    return true;
+  }
+
+  function teleportGhost() {
+    return teleportPlayer(6, 'Fantôme');
+  }
+
+  function summonCreatures(creatures = [
+    { type: 'pixie', name: 'Pixie', color: '#ff2bd6', speed: 2.2, damage: 12, range: 8, rate: 0.7 },
+    { type: 'dragon', name: 'Dragon', color: '#ff8a2b', speed: 1.4, damage: 24, range: 7, rate: 1.1 },
+    { type: 'golem', name: 'Golem', color: '#4dff88', speed: 0.9, damage: 34, range: 5, rate: 1.5 }
+  ]) {
+    for (let i = 0; i < creatures.length; i += 1) {
+      const creature = creatures[i];
+      const angle = state.angle + (i - 1) * 0.55;
+      let x = state.posX + Math.cos(angle) * 1.2;
+      let y = state.posY + Math.sin(angle) * 1.2;
+      if (!canMove(x, y)) {
+        x = state.posX;
+        y = state.posY;
+      }
+      state.summons.push({ ...creature, x, y, time: 12, cooldown: 0 });
+      spawnDebris(x, y, 5);
+    }
+    state.message = `Magicien : ${creatures.length} créatures magiques invoquées !`;
+    state.messageTime = 2;
+  }
+
+  function updateSummons(dt) {
+    const remaining = [];
+    for (const summon of state.summons) {
+      summon.time -= dt;
+      if (summon.time <= 0) {
+        spawnDebris(summon.x, summon.y, 4);
+        continue;
+      }
+      let target = null;
+      let bestDistance = Infinity;
+      for (const enemy of state.enemies) {
+        const distance = Math.hypot(enemy.x - summon.x, enemy.y - summon.y);
+        if (distance < bestDistance) {
+          target = enemy;
+          bestDistance = distance;
+        }
+      }
+      if (target) {
+        const dx = target.x - summon.x;
+        const dy = target.y - summon.y;
+        const distance = Math.hypot(dx, dy) || 1;
+        if (distance > 1.2) {
+          const step = Math.min(summon.speed * dt, distance - 1);
+          const moveX = dx / distance * step;
+          const moveY = dy / distance * step;
+          if (canMove(summon.x + moveX, summon.y)) summon.x += moveX;
+          if (canMove(summon.x, summon.y + moveY)) summon.y += moveY;
+        }
+        summon.cooldown -= dt;
+        if (distance < summon.range && summon.cooldown <= 0) {
+          target.hp -= summon.damage * (state.damageBoost > 0 ? 1.5 : 1);
+          summon.cooldown = summon.rate;
+          if (summon.type === 'cosmicDragon') state.fireZones.push({ x: target.x, y: target.y, time: 2, radius: 1.2 });
+          spawnDebris(target.x, target.y, 3);
+          if (target.hp <= 0) removeEnemy(target);
+        }
+      }
+      remaining.push(summon);
+    }
+    state.summons = remaining;
+    removeDeadEnemies();
+  }
+
+  function useSpecialAbility(id, power = abilityPower(id)) {
+    if (id === 'blink') {
+      teleportPlayer(3 + power, 'Blink');
+    } else if (id === 'aegis') {
+      state.shieldTimer = 5 * power;
+      state.message = `Aegis : bouclier rareté ×${power} !`;
+    } else if (id === 'haste') {
+      state.hasteTimer = 5 * power;
+      state.message = `Haste : vitesse ×${power} !`;
+    } else if (id === 'freeze') {
+      for (const enemy of state.enemies) enemy.hacked = Math.max(enemy.hacked || 0, 3 * power);
+      state.message = `Freeze : ${state.enemies.length} ennemi(s) gelé(s) !`;
+    } else if (id === 'gravity') {
+      const targetX = state.posX + Math.cos(state.angle) * 4;
+      const targetY = state.posY + Math.sin(state.angle) * 4;
+      for (const enemy of state.enemies) {
+        const dx = targetX - enemy.x;
+        const dy = targetY - enemy.y;
+        const distance = Math.hypot(dx, dy) || 1;
+        const step = Math.min(1.5 * power, distance);
+        const nextX = enemy.x + dx / distance * step;
+        const nextY = enemy.y + dy / distance * step;
+        if (canMove(nextX, enemy.y)) enemy.x = nextX;
+        if (canMove(enemy.x, nextY)) enemy.y = nextY;
+        enemy.hp -= 8 * power;
+        enemy.slowTimer = Math.max(enemy.slowTimer || 0, 4 * power);
+      }
+      state.message = 'Gravity Well : ennemis aspirés et ralentis !';
+    } else if (id === 'meteor') {
+      const x = state.posX + Math.cos(state.angle) * 5;
+      const y = state.posY + Math.sin(state.angle) * 5;
+      explodeAt(x, y, { explosion: 2.5 * power, damage: 100 * power });
+      spawnDebris(x, y, 18);
+      state.message = `Meteor légendaire : ×${power} !`;
+    } else if (id === 'chain') {
+      let first = null;
+      let bestDistance = 10;
+      for (const enemy of state.enemies) {
+        const distance = Math.hypot(enemy.x - state.posX, enemy.y - state.posY);
+        if (distance < bestDistance) {
+          first = enemy;
+          bestDistance = distance;
+        }
+      }
+      if (!first) state.message = 'Chain Lightning : aucune cible';
+      else {
+        applyWeaponEffect({ effect: 'chain', damage: 30 * power }, { target: first, x: first.x, y: first.y });
+        state.message = `Chain Lightning : décharge ×${power} !`;
+      }
+    } else if (id === 'clone' || id === 'wolf') {
+      const creature = id === 'wolf'
+        ? { type: 'wolf', name: 'Loup Spectral', color: '#00f0ff', speed: 2.8, damage: 28 * power, range: 7, rate: 0.6 }
+        : { type: 'clone', name: 'Clone Magique', color: '#b26bff', speed: 2, damage: 18 * power, range: 8, rate: 0.8 };
+      summonCreatures([creature]);
+      const summoned = state.summons[state.summons.length - 1];
+      if (summoned) summoned.time = 8 * power;
+      state.message = `${creature.name} invoqué avec rareté ×${power} !`;
+    } else if (id === 'shockwave') {
+      for (const enemy of state.enemies) {
+        const dx = enemy.x - state.posX;
+        const dy = enemy.y - state.posY;
+        const distance = Math.hypot(dx, dy) || 1;
+        if (distance > 4 * power) continue;
+        enemy.hp -= 25 * power;
+        const nextX = enemy.x + dx / distance * 1.5 * power;
+        const nextY = enemy.y + dy / distance * 1.5 * power;
+        if (canMove(nextX, enemy.y)) enemy.x = nextX;
+        if (canMove(enemy.x, nextY)) enemy.y = nextY;
+        enemy.slowTimer = Math.max(enemy.slowTimer || 0, 2 * power);
+      }
+      state.message = `Shockwave : onde ×${power} !`;
+    } else if (id === 'nanites') {
+      state.naniteTimer = 6 * power;
+      state.message = 'Nanites : réparation progressive activée !';
+    } else if (id === 'rainbow') {
+      for (const enemy of state.enemies) {
+        if (Math.hypot(enemy.x - state.posX, enemy.y - state.posY) < 5 * power) enemy.blind = Math.max(enemy.blind || 0, 4 * power);
+      }
+      addScore(100 * power);
+      spawnDebris(state.posX, state.posY, 20);
+      state.message = `Rainbow Bomb : ×${power} points et aveuglement !`;
+    } else if (id === 'voidSingularity') {
+      const x = state.posX + Math.cos(state.angle) * 4;
+      const y = state.posY + Math.sin(state.angle) * 4;
+      state.gasZones = state.gasZones || [];
+      state.gasZones.push({ x, y, time: 5 * power, radius: 3 * power, type: 'void' });
+      state.message = `Néant Gravitaire : singularité ×${power} !`;
+    } else if (id === 'timeStop') {
+      for (const enemy of state.enemies) enemy.hacked = Math.max(enemy.hacked || 0, 4 * power);
+      state.hasteTimer = Math.max(state.hasteTimer, 4 * power);
+      state.message = `Arrêt du Temps : ×${power} !`;
+    } else if (id === 'cosmicDragon') {
+      summonCreatures([{ type: 'cosmicDragon', name: 'Dragon Cosmique', color: '#ffd34d', speed: 2, damage: 45 * power, range: 9, rate: 0.8 }]);
+      const summoned = state.summons[state.summons.length - 1];
+      if (summoned) summoned.time = 10 * power;
+      state.fireZones.push({ x: state.posX + Math.cos(state.angle) * 3, y: state.posY + Math.sin(state.angle) * 3, time: 4 * power, radius: 1.5 * power });
+      state.message = 'Dragon Cosmique invoqué !';
+    } else if (id === 'voidPortal') {
+      const originX = state.posX;
+      const originY = state.posY;
+      if (teleportPlayer(6 * power, 'Portail du Vide')) {
+        explodeAt(originX, originY, { explosion: 2.5 * power, damage: 70 * power }, false);
+        explodeAt(state.posX, state.posY, { explosion: 2.5 * power, damage: 70 * power }, false);
+        state.message = 'Portail du Vide : double explosion !';
+      }
+    } else if (id === 'spectralSwarm') {
+      const creatures = Array.from({ length: 3 }, (_, index) => ({
+        type: 'spectralWolf', name: `Loup Spectral ${index + 1}`, color: '#00f0ff', speed: 3, damage: 22 * power, range: 8, rate: 0.55
+      }));
+      summonCreatures(creatures);
+      for (const summon of state.summons.slice(-3)) summon.time = 10 * power;
+      state.message = 'Essaim Spectral : trois loups invoqués !';
+    } else if (id === 'meteorShower') {
+      const x = state.posX + Math.cos(state.angle) * 6;
+      const y = state.posY + Math.sin(state.angle) * 6;
+      for (let i = 0; i < 5; i += 1) {
+        const angle = Math.PI * 2 * i / 5;
+        explodeAt(x + Math.cos(angle) * 1.5, y + Math.sin(angle) * 1.5, { explosion: 2 * power, damage: 45 * power }, false);
+      }
+      spawnDebris(x, y, 24);
+      state.message = 'Pluie de Météores : cinq impacts !';
+    } else if (id === 'solarAegis') {
+      state.shieldTimer = Math.max(state.shieldTimer, 8 * power);
+      state.health = Math.min(maxHealth(), state.health + 30 * power);
+      for (const enemy of state.enemies) {
+        if (Math.hypot(enemy.x - state.posX, enemy.y - state.posY) < 4 * power) enemy.hp -= 20 * power;
+      }
+      state.message = 'Aegis Solaire : bouclier et soin légendaires !';
+    } else if (id === 'cloneKing') {
+      summonCreatures([{ type: 'cloneKing', name: 'Roi des Clones', color: '#ffd34d', speed: 2.8, damage: 40 * power, range: 9, rate: 0.55 }]);
+      const summoned = state.summons[state.summons.length - 1];
+      if (summoned) summoned.time = 12 * power;
+      state.damageBoost = Math.max(state.damageBoost, 5 * power);
+      state.message = 'Roi des Clones invoqué avec boost ×3 !';
+    } else if (id === 'rainbowSingularity') {
+      for (const enemy of state.enemies) {
+        if (Math.hypot(enemy.x - state.posX, enemy.y - state.posY) < 7 * power) enemy.blind = Math.max(enemy.blind || 0, 6 * power);
+      }
+      addScore(250 * power);
+      state.damageBoost = Math.max(state.damageBoost, 5 * power);
+      state.hasteTimer = Math.max(state.hasteTimer, 5 * power);
+      state.shieldTimer = Math.max(state.shieldTimer, 3 * power);
+      spawnDebris(state.posX, state.posY, 30);
+      state.message = 'Singularité Arc-en-Ciel : bonus et score ×3 !';
+    }
+    removeDeadEnemies();
+  }
+
   function useAbility() {
     if (state.paused || state.gameOver || state.abilityCooldown > 0) return;
-    state.abilityCooldown = Math.max(2, 10 * (1 - state.bonusCooldownReduction));
+    const ability = currentAbilityId();
+    const definition = abilityDefinition(ability);
+    const legendaryNode = definition && definition.base && definition.rarity === 3;
+    state.abilityCooldown = Math.max(2, 10 * (1 - state.bonusCooldownReduction) * (legendaryNode ? 1.8 : 1));
     state.abilityActive = 5;
-    if (state.character === 'gwaenosaure') {
+    if (ability === 'dash') {
       const dx = Math.cos(state.angle) * 2;
       const dy = Math.sin(state.angle) * 2;
       if (canMove(state.posX + dx, state.posY + dy)) {
@@ -1357,19 +1835,25 @@
       }
       state.damageBoost = 5;
       state.message = 'Dash Néon activé !';
-    } else if (state.character === 'the-ironic-mask') {
+    } else if (ability === 'shield') {
       state.health = Math.min(maxHealth(), state.health + 30);
       for (const enemy of state.enemies) {
         if (Math.hypot(enemy.x - state.posX, enemy.y - state.posY) < 3) enemy.blind = 2;
       }
       state.message = 'Masque Ironique : bouclier !';
-    } else {
+    } else if (ability === 'teleport') {
+      teleportGhost();
+    } else if (ability === 'summon') {
+      summonCreatures();
+    } else if (ability === 'demolition') {
       const destroyed = destroyDecor();
       state.health = Math.min(maxHealth(), state.health + 25);
       state.demolitionFlash = 0.3;
       state.message = destroyed
         ? `Opérateur POOL : ${destroyed} bloc${destroyed > 1 ? 's' : ''} détruit${destroyed > 1 ? 's' : ''} !`
         : 'Opérateur POOL : onde de démolition !';
+    } else {
+      useSpecialAbility(definition && definition.base ? definition.base : ability, abilityPower(ability));
     }
     state.messageTime = 2;
     if (state.ally && Math.hypot(state.ally.x - state.posX, state.ally.y - state.posY) < 5) {
@@ -1384,6 +1868,12 @@
   function updateAbility(dt) {
     state.abilityCooldown = Math.max(0, state.abilityCooldown - dt);
     state.abilityActive = Math.max(0, state.abilityActive - dt);
+    state.shieldTimer = Math.max(0, state.shieldTimer - dt);
+    state.hasteTimer = Math.max(0, state.hasteTimer - dt);
+    if (state.naniteTimer > 0) {
+      state.naniteTimer = Math.max(0, state.naniteTimer - dt);
+      state.health = Math.min(maxHealth(), state.health + 8 * dt * abilityPower('nanites'));
+    }
     state.synergyActive = Math.max(0, state.synergyActive - dt);
     state.damageBoost = Math.max(0, state.damageBoost - dt);
     state.slowTimer = Math.max(0, state.slowTimer - dt);
@@ -1606,6 +2096,11 @@
     }
     for (const enemy of state.enemies) {
       if (state.gameOver) return;
+      if (enemy.hacked > 0) {
+        enemy.hacked = Math.max(0, enemy.hacked - dt);
+        continue;
+      }
+      if (enemy.slowTimer > 0) enemy.slowTimer = Math.max(0, enemy.slowTimer - dt);
       if (enemy.blind > 0) {
         enemy.blind -= dt;
         continue;
@@ -1640,10 +2135,11 @@
         enemy.hp = Math.min(enemy.maxHp || 100, enemy.hp + 3 * dt);
         speedFactor = 0.9;
       }
+      if (enemy.slowTimer > 0) speedFactor *= 0.45;
       if (enemy.type === 'sniper' || enemy.type === 'boss') {
         const maxRange = enemy.type === 'boss' ? 12 : 10;
         if (distance <= 3 && enemy.cooldown <= 0) {
-          state.health -= enemy.damage * (state.ally && state.ally.role === 'tank' && Math.hypot(state.ally.x - state.posX, state.ally.y - state.posY) < 5 ? 0.9 : 1);
+          damagePlayer(enemy.damage * (state.ally && state.ally.role === 'tank' && Math.hypot(state.ally.x - state.posX, state.ally.y - state.posY) < 5 ? 0.9 : 1));
           enemy.cooldown = 1;
           playTone(90, 0.12, 'sawtooth');
           state.message = enemy.type === 'boss' ? 'Boss attaque !' : 'Sniper touche !';
@@ -1652,7 +2148,7 @@
         } else if (distance > 3 && distance < maxRange && enemy.cooldown <= 0) {
           const wall = castRay(dx / distance, dy / distance);
           if (wall.distance > distance) {
-            state.health -= enemy.damage * (state.ally && state.ally.role === 'tank' && Math.hypot(state.ally.x - state.posX, state.ally.y - state.posY) < 5 ? 0.9 : 1);
+            damagePlayer(enemy.damage * (state.ally && state.ally.role === 'tank' && Math.hypot(state.ally.x - state.posX, state.ally.y - state.posY) < 5 ? 0.9 : 1));
             enemy.cooldown = 2;
             playTone(500, 0.08, 'square');
             state.message = enemy.type === 'boss' ? 'Boss attaque !' : 'Sniper touche !';
@@ -1669,7 +2165,7 @@
         moveEnemyToward(enemy, targetX, targetY, speed, dt);
       }
       if (distance < 0.75 && enemy.cooldown <= 0) {
-        state.health -= enemy.damage * (state.ally && state.ally.role === 'tank' && Math.hypot(state.ally.x - state.posX, state.ally.y - state.posY) < 5 ? 0.9 : 1);
+        damagePlayer(enemy.damage * (state.ally && state.ally.role === 'tank' && Math.hypot(state.ally.x - state.posX, state.ally.y - state.posY) < 5 ? 0.9 : 1));
         enemy.cooldown = 1;
         playTone(90, 0.12, 'sawtooth');
         if (state.health <= 0) endGame();
@@ -1824,6 +2320,7 @@
     if (state.contentTimer <= 0) spawnGeneratedContent();
     updateEnemies(dt);
     if (state.gameOver) return;
+    updateSummons(dt);
     updateTraps(dt);
     if (state.gameOver) return;
     updateLoot(dt);
@@ -1992,8 +2489,14 @@
     if (state.hotZone) drawMarker(state.hotZone.x, state.hotZone.y, '#ffd34d', 'ZONE', dirX, dirY, planeX, planeY);
     for (const grenade of state.activeGrenades) drawMarker(grenade.x, grenade.y, '#ffd34d', '', dirX, dirY, planeX, planeY);
     for (const zone of state.fireZones) drawMarker(zone.x, zone.y, '#ff6b2b', 'FEU', dirX, dirY, planeX, planeY);
+    for (const zone of state.gasZones) {
+      const color = zone.type === 'void' ? '#b26bff' : zone.type === 'toxic' ? '#7cff4d' : '#b8b8d8';
+      const label = zone.type === 'void' ? 'NÉANT' : zone.type === 'toxic' ? 'TOXIK' : 'FUMEE';
+      drawMarker(zone.x, zone.y, color, label, dirX, dirY, planeX, planeY);
+    }
     for (const c4 of state.activeC4) drawMarker(c4.x, c4.y, '#ff3b3b', 'C4', dirX, dirY, planeX, planeY);
     if (state.ally) drawMarker(state.ally.x, state.ally.y, '#4dff88', CHARACTERS[state.ally.id].name, dirX, dirY, planeX, planeY);
+    for (const summon of state.summons) drawMarker(summon.x, summon.y, summon.color, summon.name, dirX, dirY, planeX, planeY);
     for (const item of state.loot) {
       const color = item.rarity ? item.rarity.color : item.type === 'health' ? '#4dff88' : item.type === 'ammo' || item.type === 'crate' ? '#ffd34d' : item.type === 'bonus' ? '#ff2bd6' : '#00f0ff';
       const label = item.type === 'health' ? '+' : item.type === 'ammo' ? 'AMMO' : item.type === 'bonus' ? 'BONUS' : item.type === 'crate' ? 'COFFRE' : WEAPONS[item.weapon].name;
@@ -2063,8 +2566,11 @@
     ctx.fillText(`Vague ${state.wave}`, 16, 106);
     ctx.fillText(`Vie ${Math.max(0, Math.ceil(state.health))}`, 16, 132);
     ctx.fillText(weaponLabel, 16, 158);
-    ctx.fillText(`${ammoLabel} · ${state.utility} ${state.utilityAmmo[state.utility]} · C4 ${state.utilityAmmo.c4}`, 16, 184);
+    ctx.fillText(`${ammoLabel} · ${currentUtilityName()} ${state.utilityAmmo[state.utility]} · C4 ${state.utilityAmmo.c4}`, 16, 184);
     ctx.fillText(`Score ${state.score}`, 16, 210);
+    const characterTree = CHARACTER_SKILL_TREE[state.character] || [];
+    const treeUnlocked = characterTree.filter(node => state.exclusiveSkills.includes(node.id)).length;
+    ctx.fillText(`Arbre ${treeUnlocked}/${characterTree.length} · 4/5/6/0`, 16, 260);
     const campPercent = Math.min(100, Math.floor(state.campTime / 12 * 100));
     ctx.textAlign = 'right';
     ctx.fillText(`Anti-triche ${AntiCheat.getSuspicion()}%`, width - 16, 28);
@@ -2081,7 +2587,9 @@
     if (state.director) ctx.fillText(`Director ${Math.round(state.director.difficulty * 100)}%`, width - 16, 282);
     if (state.enemySquad) ctx.fillText(`Escouade G${state.enemySquad.generation}`, width - 16, 306);
     if (state.synergyActive > 0) ctx.fillText(`Synergie ${Math.ceil(state.synergyActive)}s`, width - 16, 132);
-    ctx.fillText(`${state.character === 'pool' ? 'Opérateur' : 'Capacité'} ${state.abilityCooldown > 0 ? Math.ceil(state.abilityCooldown) + 's' : 'PRÊTE'}`, width - 16, 158);
+    const abilityTier = RARITIES[abilityRarity(currentAbilityId())];
+    ctx.fillText(`${currentAbilityName()} [${abilityTier.name}] ${state.abilityCooldown > 0 ? Math.ceil(state.abilityCooldown) + 's' : 'PRÊTE'}`, width - 16, 158);
+    if (state.summons.length) ctx.fillText(`Invocations ${state.summons.length}`, width - 16, 380);
     if (state.reloading > 0) {
       ctx.textAlign = 'left';
       ctx.fillText('RECHARGEMENT...', 16, 236);
@@ -2208,6 +2716,8 @@
       if (key === '1') selectCharacter('gwaenosaure');
       if (key === '2') selectCharacter('the-ironic-mask');
       if (key === '3') selectCharacter('pool');
+      if (key === '4') selectCharacter('ghost');
+      if (key === '5') selectCharacter('magician');
       return;
     }
     if (key === 'k') {
@@ -2241,6 +2751,11 @@
       toggleClimb();
       event.preventDefault();
     }
+    if (key === 't') cycleAbility();
+    if (key === '4') unlockExclusiveSkill(0);
+    if (key === '5') unlockExclusiveSkill(1);
+    if (key === '6') unlockExclusiveSkill(2);
+    if (key === '0') unlockNextExclusiveSkill();
     if (key === '7') spendSkill('vitality');
     if (key === '8') spendSkill('damage');
     if (key === '9') spendSkill('cooldown');

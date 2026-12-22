@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="220" height="240" viewBox="0 0 220 240">
+  <defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#090014"/><stop offset="1" stop-color="#4b1263"/></linearGradient><linearGradient id="robe" x2="0" y2="1"><stop stop-color="#b26bff"/><stop offset="1" stop-color="#341055"/></linearGradient></defs>
+  <rect width="220" height="240" fill="url(#bg)"/>
+  <circle cx="170" cy="48" r="24" fill="#ffd34d" opacity=".8"/><circle cx="42" cy="62" r="4" fill="#00f0ff"/><circle cx="184" cy="112" r="5" fill="#ff2bd6"/>
+  <path d="M45 210l25-105h80l25 105z" fill="url(#robe)" stroke="#ff2bd6" stroke-width="3"/>
+  <circle cx="110" cy="82" r="34" fill="#f2c9a0"/>
+  <path d="M55 65L110 5l55 60z" fill="#251038" stroke="#00f0ff" stroke-width="4"/><rect x="72" y="58" width="76" height="10" rx="5" fill="#00f0ff"/>
+  <circle cx="98" cy="82" r="4" fill="#17233d"/><circle cx="122" cy="82" r="4" fill="#17233d"/>
+  <path d="M98 103q12 8 24 0" fill="none" stroke="#17233d" stroke-width="3"/>
+  <path d="M175 80v95" stroke="#ffd34d" stroke-width="6"/><circle cx="175" cy="72" r="12" fill="#ff2bd6" stroke="#ffd34d" stroke-width="3"/>
+  <text x="110" y="232" text-anchor="middle" fill="#ff8ad8" font-family="monospace" font-size="14">MAGICIEN</text>
+</svg>

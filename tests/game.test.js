@@ -401,3 +401,175 @@ test('L3 bascule l’escalade sur manette Windows', () => {
   game.api.updateGamepad(0.016);
   assert.equal(state.climbMode, false);
 });
+
+test('les armes spéciales appliquent chaîne, gaz et piratage', () => {
+  const { api } = createGame();
+  const { state } = api;
+  const source = { x: state.posX, y: state.posY, hp: 100 };
+  const near = { x: source.x + 1, y: source.y, hp: 100 };
+  state.enemies = [source, near];
+  api.applyWeaponEffect({ effect: 'chain', damage: 20 }, { target: source, x: source.x, y: source.y });
+  assert.ok(near.hp < 100);
+  assert.ok(near.slowTimer > 0);
+  state.gasZones = [];
+  api.applyWeaponEffect({ effect: 'gas' }, { x: near.x, y: near.y });
+  assert.equal(state.gasZones[0].type, 'toxic');
+  const hacked = { x: near.x, y: near.y, hp: 100 };
+  state.enemies = [hacked];
+  api.applyWeaponEffect({ effect: 'hack' }, { x: hacked.x, y: hacked.y });
+  assert.ok(hacked.hacked > 0);
+});
+
+test('les grenades toxiques et EMP créent leurs effets', () => {
+  const { api } = createGame();
+  const { state } = api;
+  state.paused = false;
+  state.gameOver = false;
+  state.angle = 0;
+  state.utility = 'toxic';
+  state.utilityAmmo.toxic = 1;
+  state.gasZones = [];
+  api.throwGrenade();
+  assert.equal(state.gasZones.length, 1);
+  assert.equal(state.utilityAmmo.toxic, 0);
+  const enemy = { x: state.posX + 1, y: state.posY, hp: 100 };
+  state.enemies = [enemy];
+  state.utility = 'emp';
+  state.utilityAmmo.emp = 1;
+  api.throwGrenade();
+  assert.ok(enemy.hacked > 0);
+  assert.ok(state.blackoutTimer > 0);
+});
+
+test('la grenade cluster explose en essaim', () => {
+  const { api } = createGame();
+  const { state } = api;
+  state.paused = false;
+  state.gameOver = false;
+  state.utility = 'cluster';
+  state.utilityAmmo.cluster = 1;
+  state.activeGrenades = [];
+  state.enemies = [];
+  api.throwGrenade();
+  assert.equal(state.activeGrenades.length, 1);
+  state.activeGrenades[0].timer = 0;
+  api.updateGrenades(0.1);
+  assert.equal(state.activeGrenades.length, 0);
+  assert.match(state.message, /Cluster/);
+});
+
+test('le Fantôme se téléporte à travers un mur', () => {
+  const { api } = createGame();
+  const { state } = api;
+  const arena = api.getArena();
+  state.character = 'ghost';
+  state.abilityIndex = 0;
+  state.paused = false;
+  state.gameOver = false;
+  state.abilityCooldown = 0;
+  state.ally = null;
+  state.posX = 1.5;
+  state.posY = 1.5;
+  state.angle = 0;
+  arena.map[1][2] = '#';
+  arena.map[1][3] = '.';
+  arena.map[1][4] = '.';
+  api.useAbility();
+  assert.ok(state.posX > 2);
+  assert.match(state.message, /Fantôme/);
+});
+
+test('le Magicien invoque des créatures qui attaquent', () => {
+  const { api } = createGame();
+  const { state } = api;
+  state.character = 'magician';
+  state.abilityIndex = 0;
+  state.paused = false;
+  state.gameOver = false;
+  state.abilityCooldown = 0;
+  state.ally = null;
+  state.summons = [];
+  state.enemies = [];
+  api.useAbility();
+  assert.equal(state.summons.length, 3);
+  const summon = state.summons[0];
+  const enemy = { x: summon.x, y: summon.y, hp: 100 };
+  state.enemies = [enemy];
+  api.updateSummons(0.1);
+  assert.ok(enemy.hp < 100);
+});
+
+test('la rareté débloque les compétences puissantes selon le score', () => {
+  const { api } = createGame();
+  const { state } = api;
+  state.score = 0;
+  assert.ok(!api.abilityIds().includes('meteor'));
+  state.score = 1500;
+  assert.ok(api.abilityIds().includes('meteor'));
+  assert.equal(api.abilityRarity('meteor'), 3);
+  assert.equal(api.abilityPower('meteor'), 3);
+});
+
+test('les arbres exclusifs respectent les prérequis et le personnage', () => {
+  const { api } = createGame();
+  const { state } = api;
+  state.character = 'pool';
+  state.paused = false;
+  state.gameOver = false;
+  state.skillPoints = 6;
+  state.exclusiveSkills = [];
+  api.unlockExclusiveSkill(1);
+  assert.ok(!state.exclusiveSkills.includes('pool_meteor'));
+  api.unlockExclusiveSkill(0);
+  assert.ok(state.exclusiveSkills.includes('pool_shock'));
+  assert.equal(state.skillPoints, 5);
+  api.unlockExclusiveSkill(1);
+  assert.ok(state.exclusiveSkills.includes('pool_meteor'));
+  assert.equal(state.skillPoints, 3);
+  assert.ok(api.abilityIds().includes('pool_shock'));
+  state.character = 'ghost';
+  assert.ok(!api.abilityIds().includes('pool_shock'));
+});
+
+test('Aegis réduit les dégâts reçus', () => {
+  const { api } = createGame();
+  const { state } = api;
+  state.health = 100;
+  state.shieldTimer = 5;
+  api.damagePlayer(10);
+  assert.equal(state.health, 96.5);
+});
+
+test('les nœuds légendaires finaux se débloquent et ont un cooldown long', () => {
+  const { api } = createGame();
+  const { state } = api;
+  state.character = 'ghost';
+  state.paused = false;
+  state.gameOver = false;
+  state.skillPoints = 99;
+  state.exclusiveSkills = [];
+  state.ally = null;
+  for (let index = 0; index < 5; index += 1) api.unlockExclusiveSkill(index);
+  assert.ok(state.exclusiveSkills.includes('ghost_time'));
+  assert.ok(state.exclusiveSkills.includes('ghost_swarm'));
+  state.abilityIndex = api.abilityIds().indexOf('ghost_time');
+  state.abilityCooldown = 0;
+  const enemy = { x: state.posX + 1, y: state.posY, hp: 100 };
+  state.enemies = [enemy];
+  api.useAbility();
+  assert.ok(enemy.hacked > 0);
+  assert.ok(state.abilityCooldown > 10);
+});
+
+test('les sorts légendaires créent vide, essaim et bouclier', () => {
+  const { api } = createGame();
+  const { state } = api;
+  state.gasZones = [];
+  api.useSpecialAbility('voidSingularity', 3);
+  assert.ok(state.gasZones.some(zone => zone.type === 'void'));
+  state.summons = [];
+  api.useSpecialAbility('spectralSwarm', 3);
+  assert.equal(state.summons.length, 3);
+  api.useSpecialAbility('solarAegis', 3);
+  assert.ok(state.shieldTimer > 0);
+});
