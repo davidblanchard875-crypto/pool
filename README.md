@@ -33,3 +33,11 @@ Ouvrir `index.html` dans un navigateur Windows, sans build ni dépendance extern
 
 - Clavier/souris : WASD pour déplacer, souris pour viser, clic pour tirer, R pour recharger, Shift pour courir.
 - Manette Windows : stick gauche pour déplacer, stick droit pour viser, A/RB/RT pour tirer, B pour recharger, X pour l’utilitaire, LB pour le couteau, LT pour le C4, Back pour changer de mode, D-pad haut pour changer d’utilitaire, D-pad gauche/droite pour changer d’arme, clic de stick droit pour le dual wield, Start pour pause/reprendre.
+
+## Validation
+
+```bash
+node scripts/validate.js
+```
+
+Cette commande vérifie la syntaxe de tous les fichiers JavaScript et la présence des ressources locales référencées par les pages HTML. La CI GitHub Actions exécute la même validation.

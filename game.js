@@ -201,6 +201,10 @@
     return WEAPONS[currentWeaponId()];
   }
 
+  function maxHealth() {
+    return CHARACTERS[state.character].health + state.bonusHealth + (state.faction === 'iron' ? 20 : 0);
+  }
+
   function checkUnlocks() {
     for (const [id, score] of Object.entries(WEAPON_UNLOCKS)) {
       if (state.score >= score && !state.unlocked.includes(id)) {
@@ -223,7 +227,7 @@
     state.posX = arena.playerSpawn.x;
     state.posY = arena.playerSpawn.y;
     state.angle = 0;
-    state.health = CHARACTERS[state.character].health + state.bonusHealth + (state.faction === 'iron' ? 20 : 0);
+    state.health = maxHealth();
     state.wave = 1;
     state.enemies = [];
     state.matchTime = 120;
@@ -340,11 +344,22 @@
     state.antiCheatLock = false;
     state.gameMode = 'elimination';
     state.mode = 'classique';
+    state.faction = 'nexus';
     state.loadout = ['pulse9', 'swift9'];
     state.currentSlot = 0;
     state.unlocked = defaultUnlocked();
     state.dualWield = false;
     state.utility = 'pulse';
+    state.skillPoints = 0;
+    state.nextSkillAt = 5;
+    state.skills = { vitality: 0, damage: 0, cooldown: 0 };
+    state.bonusHealth = 0;
+    state.bonusDamage = 0;
+    state.bonusCooldownReduction = 0;
+    state.materials = 0;
+    state.reputation = 0;
+    state.reputationTier = 0;
+    state.blackoutTimer = 0;
     AntiCheat.reset();
     loadArena(0);
   }
@@ -371,9 +386,10 @@
   }
 
   function spawnBoss() {
+    if (!arena || !arena.enemySpawns.length) return;
     const spawn = arena.enemySpawns[Math.floor(Math.random() * arena.enemySpawns.length)];
     state.enemies.push({ x: spawn.x, y: spawn.y, hp: 600, cooldown: 0, type: 'boss', speed: 0.5, damage: 30 });
-    state.message = 'Boss arrived !';
+    state.message = 'Boss arrivé !';
     state.messageTime = 3;
   }
 
@@ -864,7 +880,7 @@
       for (const type of Object.keys(state.utilityAmmo)) state.utilityAmmo[type] += 1;
       state.message = 'Crafting : +1 utilitaire';
     } else if (roll < 0.75) {
-      state.health = Math.min(CHARACTERS[state.character].health + state.bonusHealth, state.health + 30);
+      state.health = Math.min(maxHealth(), state.health + 30);
       state.message = 'Crafting : +30 PV';
     } else {
       addScore(150);
@@ -902,7 +918,7 @@
       spawnEnemy();
       state.message = 'Ennemis bonus !';
     } else if (event === 'bonus') {
-      state.health = Math.min(CHARACTERS[state.character].health + state.bonusHealth, state.health + 25);
+      state.health = Math.min(maxHealth(), state.health + 25);
       for (const id of Object.keys(WEAPONS)) state.ammoByWeapon[id] = WEAPONS[id].ammo;
       const utilityCount = CHARACTERS[state.character].utility + (state.faction === 'void' ? 1 : 0);
       state.utilityAmmo = { pulse: utilityCount, semtex: utilityCount, molotov: utilityCount, flashbang: utilityCount, c4: utilityCount };
@@ -1031,20 +1047,20 @@
       state.damageBoost = 5;
       state.message = 'Dash Néon activé !';
     } else if (state.character === 'the-ironic-mask') {
-      state.health = Math.min(CHARACTERS[state.character].health, state.health + 30);
+      state.health = Math.min(maxHealth(), state.health + 30);
       for (const enemy of state.enemies) {
         if (Math.hypot(enemy.x - state.posX, enemy.y - state.posY) < 3) enemy.blind = 2;
       }
       state.message = 'Masque Ironique : bouclier !';
     } else {
-      state.health = Math.min(CHARACTERS[state.character].health, state.health + 25);
+      state.health = Math.min(maxHealth(), state.health + 25);
       state.message = 'Soin Pool activé !';
     }
     state.messageTime = 2;
     if (state.ally && Math.hypot(state.ally.x - state.posX, state.ally.y - state.posY) < 5) {
       state.synergyActive = 5;
       state.damageBoost = 5;
-      state.health = Math.min(CHARACTERS[state.character].health, state.health + 20);
+      state.health = Math.min(maxHealth(), state.health + 20);
       state.message = `Synergie avec ${CHARACTERS[state.ally.id].name} activée !`;
       state.messageTime = 2;
     }
@@ -1076,7 +1092,7 @@
     state.ally.cooldown -= dt;
     if (state.ally.role === 'healer') {
       if (state.ally.cooldown <= 0) {
-        state.health = Math.min(CHARACTERS[state.character].health + state.bonusHealth, state.health + 10);
+        state.health = Math.min(maxHealth(), state.health + 10);
         state.ally.cooldown = 5;
         state.message = 'Soin du coéquipier !';
         state.messageTime = 1.5;
@@ -1155,7 +1171,7 @@
       const distance = Math.hypot(state.posX - item.x, state.posY - item.y);
       if (distance < 1) {
         if (item.type === 'health') {
-          state.health = Math.min(CHARACTERS[state.character].health + state.bonusHealth, state.health + 25 * rarityMultiplier);
+          state.health = Math.min(maxHealth(), state.health + 25 * rarityMultiplier);
           state.message = '+25 PV';
         } else if (item.type === 'ammo') {
           const id = currentWeaponId();
@@ -1171,7 +1187,7 @@
             if (!state.unlocked.includes(id)) state.unlocked.push(id);
             state.message = `Coffre arme : ${WEAPONS[id].name} !`;
           } else if (item.crateType === 'health') {
-            state.health = Math.min(CHARACTERS[state.character].health + state.bonusHealth, state.health + 50 * rarityMultiplier);
+            state.health = Math.min(maxHealth(), state.health + 50 * rarityMultiplier);
             state.message = 'Coffre soin : +50 PV';
           } else if (item.crateType === 'utility') {
             for (const type of Object.keys(state.utilityAmmo)) state.utilityAmmo[type] += Math.max(1, Math.round(rarityMultiplier));
@@ -1329,7 +1345,7 @@
       if (state.monsterTimer <= 0) {
         if (state.enemies.length < 6) {
           spawnEnemy();
-          state.message = 'Monstre arrived !';
+          state.message = 'Monstre arrivé !';
           state.messageTime = 2;
         }
         state.monsterTimer = 10;
@@ -1592,7 +1608,7 @@
       ctx.textAlign = 'center';
       ctx.fillStyle = '#ff2bd6';
       ctx.font = '36px monospace';
-      ctx.fillText(state.gameOver ? 'GAME OVER' : 'POOL CYBERPUNK FPS', width / 2, height / 2 - 20);
+      ctx.fillText(state.gameOver ? 'FIN DE PARTIE' : 'POOL CYBERPUNK FPS', width / 2, height / 2 - 20);
       ctx.fillStyle = '#00f0ff';
       ctx.font = '20px monospace';
       ctx.fillText(state.gameOver ? 'Clique pour rejouer' : 'Clique pour jouer ou reprendre', width / 2, height / 2 + 25);
@@ -1638,6 +1654,7 @@
   window.addEventListener('keydown', event => {
     if (!AntiCheat.validateEvent(event)) return;
     const key = event.key.toLowerCase();
+    if (event.repeat && key !== ' ') return;
     if (state.characterSelect) {
       if (key === '1') selectCharacter('gwaenosaure');
       if (key === '2') selectCharacter('the-ironic-mask');
