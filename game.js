@@ -31,6 +31,8 @@
   const state = {
     posX: 2.5,
     posY: 2.5,
+    posZ: 0,
+    climbMode: false,
     angle: Math.PI / 2,
     health: 100,
     score: 0,
@@ -137,6 +139,7 @@
     moveX: 0,
     moveY: 0,
     run: false,
+    climbHeld: false,
     shootHeld: false,
     reloadHeld: false,
     startHeld: false,
@@ -164,6 +167,21 @@
       !isWallCell(Math.floor(x + radius), Math.floor(y - radius)) &&
       !isWallCell(Math.floor(x - radius), Math.floor(y + radius)) &&
       !isWallCell(Math.floor(x + radius), Math.floor(y + radius));
+  }
+
+  function isBoundaryCell(x, y) {
+    return !map.length || y <= 0 || y >= map.length - 1 || x <= 0 || x >= map[0].length - 1;
+  }
+
+  function isObstacleAt(x, y) {
+    return !isBoundaryCell(x, y) && map[y][x] !== '.';
+  }
+
+  function canClimbMove(x, y, radius = 0.2) {
+    return !isBoundaryCell(Math.floor(x - radius), Math.floor(y - radius)) &&
+      !isBoundaryCell(Math.floor(x + radius), Math.floor(y - radius)) &&
+      !isBoundaryCell(Math.floor(x - radius), Math.floor(y + radius)) &&
+      !isBoundaryCell(Math.floor(x + radius), Math.floor(y + radius));
   }
 
   function moveEnemyToward(enemy, targetX, targetY, speed, dt) {
@@ -376,6 +394,8 @@
     state.narrativeTimer = 25;
     state.posX = arena.playerSpawn.x;
     state.posY = arena.playerSpawn.y;
+    state.posZ = 0;
+    state.climbMode = false;
     state.angle = 0;
     state.health = maxHealth();
     state.wave = 1;
@@ -655,8 +675,10 @@
   }
 
   function tryMove(dx, dy) {
-    if (canMove(state.posX + dx, state.posY)) state.posX += dx;
-    if (canMove(state.posX, state.posY + dy)) state.posY += dy;
+    const climbing = state.climbMode || state.posZ > 0.05;
+    const canTraverse = climbing ? canClimbMove : canMove;
+    if (canTraverse(state.posX + dx, state.posY)) state.posX += dx;
+    if (canTraverse(state.posX, state.posY + dy)) state.posY += dy;
   }
 
   function toggleMode() {
@@ -732,6 +754,7 @@
       gamepadState.moveX = 0;
       gamepadState.moveY = 0;
       gamepadState.run = false;
+      gamepadState.climbHeld = false;
       gamepadState.shootHeld = false;
       gamepadState.reloadHeld = false;
       gamepadState.startHeld = false;
@@ -751,6 +774,7 @@
     if (!AntiCheat.validateGamepad(pad)) {
       gamepadState.moveX = 0;
       gamepadState.moveY = 0;
+      gamepadState.climbHeld = false;
       return;
     }
     if (state.characterSelect) {
@@ -773,6 +797,9 @@
     gamepadState.moveX = leftX;
     gamepadState.moveY = leftY;
     gamepadState.run = Boolean(pad.buttons[10] && pad.buttons[10].pressed);
+    const climbPressed = Boolean(pad.buttons[10] && pad.buttons[10].pressed);
+    if (climbPressed && !gamepadState.climbHeld) toggleClimb();
+    gamepadState.climbHeld = climbPressed;
     state.angle += rightX * dt * 2.8;
     const shootPressed = Boolean(
       (pad.buttons[0] && pad.buttons[0].pressed) ||
@@ -824,6 +851,24 @@
     const abilityPressed = Boolean(pad.buttons[13] && pad.buttons[13].pressed);
     if (abilityPressed && !gamepadState.abilityHeld) useAbility();
     gamepadState.abilityHeld = abilityPressed;
+  }
+
+  function toggleClimb() {
+    if (state.paused || state.gameOver) return;
+    state.climbMode = !state.climbMode;
+    state.message = state.climbMode
+      ? 'Escalade activée : tu peux tirer pendant ta progression'
+      : 'Escalade désactivée : descends sur une case libre';
+    state.messageTime = 2;
+  }
+
+  function updateClimb(dt) {
+    const overObstacle = isObstacleAt(Math.floor(state.posX), Math.floor(state.posY));
+    const target = state.climbMode || overObstacle ? 1 : 0;
+    const step = dt * 4;
+    if (state.posZ < target) state.posZ = Math.min(target, state.posZ + step);
+    else state.posZ = Math.max(target, state.posZ - step);
+    if (state.posZ < 0.001) state.posZ = 0;
   }
 
   function updatePlayer(dt) {
@@ -904,7 +949,9 @@
       const pointBlank = distance < 0.001;
       const difference = pointBlank ? 0 : Math.abs(normalizeAngle(Math.atan2(dy, dx) - angle));
       if ((pointBlank || difference < Math.atan2(0.45, distance) + 0.02) && distance < targetDistance) {
-        const wall = pointBlank ? { distance: Infinity } : castRay(dx / distance, dy / distance);
+        const wall = pointBlank || state.climbMode || state.posZ > 0.65
+          ? { distance: Infinity }
+          : castRay(dx / distance, dy / distance);
         if (wall.distance > distance) {
           target = enemy;
           targetDistance = distance;
@@ -1749,6 +1796,7 @@
     const previousX = state.posX;
     const previousY = state.posY;
     updatePlayer(dt);
+    updateClimb(dt);
     if (!AntiCheat.validateMovement(Math.hypot(state.posX - previousX, state.posY - previousY))) {
       state.posX = previousX;
       state.posY = previousY;
@@ -1801,6 +1849,10 @@
     }
   }
 
+  function viewHorizon() {
+    return canvas.height / 2 + state.posZ * canvas.height * 0.18;
+  }
+
   function drawEnemy(enemy, dirX, dirY, planeX, planeY) {
     const spriteX = enemy.x - state.posX;
     const spriteY = enemy.y - state.posY;
@@ -1814,7 +1866,7 @@
     if (screenX < -size || screenX > canvas.width + size) return;
     const column = Math.max(0, Math.min(canvas.width - 1, Math.floor(screenX)));
     if (transformY > zBuffer[column]) return;
-    const top = canvas.height / 2 - size / 2;
+    const top = viewHorizon() - size / 2;
     const color = enemy.type === 'boss' ? '#4a0f0f' : enemy.type === 'traitor' ? '#ff2bd6' : enemy.type === 'monster' ? '#7a2bd4' : enemy.type === 'tank' ? '#7a1f1f' : enemy.type === 'rusher' ? '#d97a2b' : enemy.type === 'sniper' ? '#2b7ad9' : '#b52b2b';
     const headColor = enemy.type === 'boss' ? '#ff2bd6' : enemy.type === 'traitor' ? '#ff8ad8' : enemy.type === 'monster' ? '#b26bff' : enemy.type === 'tank' ? '#b52b2b' : enemy.type === 'rusher' ? '#ffb36b' : enemy.type === 'sniper' ? '#6bb6ff' : '#e05a4a';
     ctx.fillStyle = color;
@@ -1835,7 +1887,7 @@
     const transformY = inverseDeterminant * (-planeY * spriteX + planeX * spriteY);
     if (transformY <= 0.1) return;
     const screenX = canvas.width / 2 * (1 + transformX / transformY);
-    const screenY = canvas.height / 2 - particle.z * canvas.height / transformY;
+    const screenY = viewHorizon() - particle.z * canvas.height / transformY;
     const size = Math.max(1, canvas.height / transformY * particle.size);
     const column = Math.max(0, Math.min(canvas.width - 1, Math.floor(screenX)));
     if (transformY > zBuffer[column]) return;
@@ -1854,36 +1906,38 @@
     if (transformY <= 0.1) return;
     const screenX = canvas.width / 2 * (1 + transformX / transformY);
     const size = Math.abs(canvas.height / transformY) * 0.18;
+    const horizon = viewHorizon();
     const column = Math.max(0, Math.min(canvas.width - 1, Math.floor(screenX)));
     if (transformY > zBuffer[column]) return;
     ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.arc(screenX, canvas.height / 2, size, 0, Math.PI * 2);
+    ctx.arc(screenX, horizon, size, 0, Math.PI * 2);
     ctx.fill();
     if (label) {
       ctx.fillStyle = '#fff';
       ctx.font = '14px monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(label, screenX, canvas.height / 2 - size - 8);
+      ctx.fillText(label, screenX, horizon - size - 8);
     }
   }
 
   function render() {
     const width = canvas.width;
     const height = canvas.height;
+    const horizon = viewHorizon();
     const lowQuality = isLowQuality();
     const dirX = Math.cos(state.angle);
     const dirY = Math.sin(state.angle);
     const planeX = -dirY * FOV_PLANE;
     const planeY = dirX * FOV_PLANE;
     ctx.fillStyle = '#090014';
-    ctx.fillRect(0, 0, width, height / 2);
+    ctx.fillRect(0, 0, width, horizon);
     ctx.fillStyle = '#05010d';
-    ctx.fillRect(0, height / 2, width, height / 2);
+    ctx.fillRect(0, horizon, width, height - horizon);
     ctx.strokeStyle = 'rgba(0,240,255,0.12)';
     ctx.lineWidth = 1;
     for (let i = 1; i <= 8; i += 1) {
-      const y = height / 2 + height / 2 * (i / 8);
+      const y = horizon + (height - horizon) * (i / 8);
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(width, y);
@@ -1891,7 +1945,7 @@
     }
     for (let i = -8; i <= 8; i += 1) {
       ctx.beginPath();
-      ctx.moveTo(width / 2 + i * 20, height / 2);
+      ctx.moveTo(width / 2 + i * 20, horizon);
       ctx.lineTo(width / 2 + i * 120, height);
       ctx.stroke();
     }
@@ -1910,17 +1964,17 @@
       else if (hit.cell === 'F') ctx.fillStyle = 'rgb(140,70,20)';
       else if (hit.cell === 'D') ctx.fillStyle = `rgb(${shade * 0.45},${shade * 0.2},${shade * 0.55})`;
       else ctx.fillStyle = hit.side === 0 ? `rgb(${shade * 0.25},${shade * 0.15},${shade * 0.45})` : `rgb(${shade * 0.15},${shade * 0.25},${shade * 0.5})`;
-      ctx.fillRect(x, height / 2 - lineHeight / 2, nextX - x, lineHeight);
+      ctx.fillRect(x, horizon - lineHeight / 2, nextX - x, lineHeight);
       if (!lowQuality) {
         ctx.strokeStyle = hit.cell === 'S' ? '#ff2b2b' : hit.cell === 'F' ? '#ff8a2b' : hit.cell === 'D' ? '#ffd34d' : hit.side === 0 ? '#ff2bd6' : '#00f0ff';
         ctx.shadowColor = ctx.strokeStyle;
         ctx.shadowBlur = 8;
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(x, height / 2 - lineHeight / 2);
-        ctx.lineTo(nextX, height / 2 - lineHeight / 2);
-        ctx.moveTo(x, height / 2 + lineHeight / 2);
-        ctx.lineTo(nextX, height / 2 + lineHeight / 2);
+        ctx.moveTo(x, horizon - lineHeight / 2);
+        ctx.lineTo(nextX, horizon - lineHeight / 2);
+        ctx.moveTo(x, horizon + lineHeight / 2);
+        ctx.lineTo(nextX, horizon + lineHeight / 2);
         ctx.stroke();
         ctx.shadowBlur = 0;
       }
@@ -1983,10 +2037,10 @@
     ctx.strokeStyle = '#00f0ff';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(width / 2 - 10, height / 2);
-    ctx.lineTo(width / 2 + 10, height / 2);
-    ctx.moveTo(width / 2, height / 2 - 10);
-    ctx.lineTo(width / 2, height / 2 + 10);
+    ctx.moveTo(width / 2 - 10, horizon);
+    ctx.lineTo(width / 2 + 10, horizon);
+    ctx.moveTo(width / 2, horizon - 10);
+    ctx.lineTo(width / 2, horizon + 10);
     ctx.stroke();
     const weapon = currentWeapon();
     const ammo = state.ammoByWeapon[currentWeaponId()];
@@ -2048,6 +2102,12 @@
       ctx.font = '18px monospace';
       ctx.fillStyle = '#00f0ff';
       ctx.fillText(`Prime IA ${state.bounty.remaining} · +${state.bounty.reward}`, width - 16, 330);
+    }
+    if (state.climbMode || state.posZ > 0.05) {
+      ctx.textAlign = 'right';
+      ctx.font = '16px monospace';
+      ctx.fillStyle = '#ffd34d';
+      ctx.fillText(`Escalade ${Math.round(state.posZ * 100)}% · tir libre`, width - 16, 354);
     }
     if (state.paused || state.gameOver) {
       ctx.fillStyle = 'rgba(0,0,0,0.65)';
@@ -2177,6 +2237,10 @@
     if (key === 'e') useAbility();
     if (key === 'x') craft();
     if (key === 'l') cycleFaction();
+    if (key === 'control') {
+      toggleClimb();
+      event.preventDefault();
+    }
     if (key === '7') spendSkill('vitality');
     if (key === '8') spendSkill('damage');
     if (key === '9') spendSkill('cooldown');

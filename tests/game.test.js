@@ -323,3 +323,81 @@ test('la défaite arrête la mise à jour', () => {
   assert.equal(state.gameOver, true);
   assert.equal(state.paused, true);
 });
+
+test('l’escalade franchit les obstacles intérieurs et monte en altitude', () => {
+  const { api } = createGame();
+  const { state } = api;
+  const arena = api.getArena();
+  state.characterSelect = false;
+  state.paused = false;
+  state.gameOver = false;
+  state.posX = 1.5;
+  state.posY = 1.5;
+  state.angle = 0;
+  state.climbMode = true;
+  state.keys = { w: true };
+  arena.map[1][2] = '#';
+  api.updateClimb(0.25);
+  api.updatePlayer(0.2);
+  assert.ok(state.posX >= 2);
+  assert.equal(state.posZ, 1);
+});
+
+test('l’escalade ne permet pas de sortir de l’arène', () => {
+  const { api } = createGame();
+  const { state } = api;
+  state.posX = 1.5;
+  state.posY = 1.5;
+  state.posZ = 1;
+  state.climbMode = true;
+  api.tryMove(-10, 0);
+  assert.equal(state.posX, 1.5);
+});
+
+test('on peut tirer une arme pendant l’escalade au-dessus d’un mur', () => {
+  const { api } = createGame();
+  const { state } = api;
+  const arena = api.getArena();
+  state.characterSelect = false;
+  state.paused = false;
+  state.gameOver = false;
+  state.posX = 1.5;
+  state.posY = 1.5;
+  state.posZ = 1;
+  state.climbMode = true;
+  state.angle = 0;
+  state.loadout = ['swift9', 'pulse9'];
+  state.currentSlot = 0;
+  state.dualWield = false;
+  state.reloading = 0;
+  state.slotCooldown = [0, 0];
+  arena.map[1][2] = '#';
+  const enemy = { x: 3.5, y: 1.5, hp: 100, cooldown: 99, type: 'soldier', speed: 0, damage: 0 };
+  state.enemies = [enemy];
+  const ammo = state.ammoByWeapon.swift9;
+  api.shoot();
+  assert.ok(enemy.hp < 100);
+  assert.equal(state.ammoByWeapon.swift9, ammo - 1);
+});
+
+test('L3 bascule l’escalade sur manette Windows', () => {
+  const game = createGame();
+  const { state } = game.api;
+  state.characterSelect = false;
+  state.paused = false;
+  state.gameOver = false;
+  const pad = {
+    mapping: 'standard',
+    axes: [0, 0, 0, 0],
+    buttons: Array.from({ length: 16 }, () => ({ pressed: false, value: 0 }))
+  };
+  game.context.navigator.getGamepads = () => [pad];
+  pad.buttons[10] = { pressed: true, value: 1 };
+  game.api.updateGamepad(0.016);
+  assert.equal(state.climbMode, true);
+  pad.buttons[10] = { pressed: false, value: 0 };
+  game.api.updateGamepad(0.016);
+  pad.buttons[10] = { pressed: true, value: 1 };
+  game.api.updateGamepad(0.016);
+  assert.equal(state.climbMode, false);
+});

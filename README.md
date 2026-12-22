@@ -26,6 +26,7 @@ Ouvrir `index.html` dans un navigateur Windows, sans build ni dépendance extern
 - Anti-triche côté client : événements scriptés ignorés, vitesse et précision suspectes détectées, manette standard validée. La protection complète contre wallhack/Cronus nécessite un serveur autoritaire.
 - Armes : Pulse-9, Swift-9, AK-47, M4A1, Desert Eagle, Ragdrain, MP5, UMP45, Longshot, AWP, Boomstick et RPG-7.
 - Dual wield (touche F ou clic de stick droit) : tire les deux armes du loadout simultanément.
+- Escalade : Ctrl ou L3 active le mode ; le joueur franchit tous les obstacles intérieurs, monte en altitude et peut tirer pendant la progression. Les bords de l’arène restent bloqués.
 - Utilitaires : Pulse, Semtex, Molotov, Flashbang et C4. G lance l’utilitaire actuel, H change d’utilitaire, C pose le C4.
 - Loadout : Q change l’arme active, 1/2 cyclent les deux slots, V utilise le couteau.
 - Modes de jeu : Tab ou bouton Back cycle entre élimination, survival, capture et extraction.
@@ -36,8 +37,8 @@ Ouvrir `index.html` dans un navigateur Windows, sans build ni dépendance extern
 
 ### Contrôles
 
-- Clavier/souris : WASD pour déplacer, souris pour viser, clic pour tirer, R pour recharger, Shift pour courir, K pour changer la qualité graphique.
-- Manette Windows : stick gauche pour déplacer, stick droit pour viser, A/RB/RT pour tirer, B pour recharger, X pour l’utilitaire, LB pour le couteau, LT pour le C4, Back pour changer de mode, D-pad haut pour changer d’utilitaire, D-pad gauche/droite pour changer d’arme, clic de stick droit pour le dual wield, Start pour pause/reprendre.
+- Clavier/souris : WASD pour déplacer, souris pour viser, clic pour tirer, R pour recharger, Shift pour courir, Ctrl pour l’escalade, K pour changer la qualité graphique.
+- Manette Windows : stick gauche pour déplacer, stick droit pour viser, A/RB/RT pour tirer, B pour recharger, X pour l’utilitaire, LB pour le couteau, LT pour le C4, L3 pour l’escalade, Back pour changer de mode, D-pad haut pour changer d’utilitaire, D-pad gauche/droite pour changer d’arme, clic de stick droit pour le dual wield, Start pour pause/reprendre.
 
 ## Validation
 
