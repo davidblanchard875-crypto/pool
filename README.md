@@ -7,6 +7,7 @@ Modèle 3D et animations dans `pool.glb`. Répliques comiques dans `pool_dialogu
 Ouvrir `index.html` dans un navigateur Windows, sans build ni dépendance externe. Prototype 2,5D inspiré de Call of Duty.
 
 - Style visuel cyberpunk néon inspiré de Cyberpunk 2077 4K ray tracing : reflets au sol, brume, pluie et HUD néon. C’est une approximation, pas un moteur ray tracing.
+- Personnages jouables : Gwaenosaure, The Ironic Mask et POOL avec portraits 2D dans le HUD. Sélection au démarrage par clic ou touches 1/2/3 ; touche P pour changer de perso.
 
 - 12 000 arènes générées procéduralement, petites ou grandes.
 - Mode Mutation (touche M ou bouton Y) : arènes modifiées toutes les 6 secondes et monstres plus rapides et résistants.

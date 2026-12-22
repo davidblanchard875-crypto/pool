@@ -5,6 +5,12 @@
   const ctx = canvas.getContext('2d');
   const FOV = Math.PI / 3;
   const GAME_MODES = ['elimination', 'survival', 'capture', 'extraction'];
+  const CHARACTERS = {
+    gwaenosaure: { name: 'Gwaenosaure', health: 80, speed: 1.2, damage: 1.1, utility: 3, portrait: 'characters/gwaenosaure.png' },
+    'the-ironic-mask': { name: 'The Ironic Mask', health: 120, speed: 0.9, damage: 1.25, utility: 1, portrait: 'characters/the-ironic-mask.jpg' },
+    pool: { name: 'POOL', health: 100, speed: 1, damage: 1, utility: 2, portrait: 'characters/pool.png' }
+  };
+  const CHARACTER_ORDER = ['gwaenosaure', 'the-ironic-mask', 'pool'];
   let map = [];
   let arena = null;
   const state = {
@@ -40,6 +46,9 @@
     campTime: 0,
     campWarned: false,
     antiCheatLock: false,
+    character: 'pool',
+    characterSelect: true,
+    characterIndex: 2,
     gameMode: 'elimination',
     loadout: ['pulse9', 'swift9'],
     currentSlot: 0,
@@ -75,7 +84,9 @@
     dpadHeld: false,
     dualHeld: false,
     utilityHeld: false,
-    c4Held: false
+    c4Held: false,
+    characterDpadHeld: false,
+    characterConfirmHeld: false
   };
   const rainDrops = Array.from({ length: 80 }, () => ({ x: Math.random(), y: Math.random(), speed: 0.0005 + Math.random() * 0.001 }));
 
@@ -174,7 +185,7 @@
     state.posX = arena.playerSpawn.x;
     state.posY = arena.playerSpawn.y;
     state.angle = 0;
-    state.health = 100;
+    state.health = CHARACTERS[state.character].health;
     state.wave = 1;
     state.enemies = [];
     state.matchTime = 120;
@@ -194,7 +205,8 @@
     state.currentSlot = 0;
     state.ammoByWeapon = {};
     for (const [id, weapon] of Object.entries(WEAPONS)) state.ammoByWeapon[id] = weapon.ammo;
-    state.utilityAmmo = { pulse: 2, semtex: 2, molotov: 2, flashbang: 2, c4: 2 };
+    const utilityCount = CHARACTERS[state.character].utility;
+    state.utilityAmmo = { pulse: utilityCount, semtex: utilityCount, molotov: utilityCount, flashbang: utilityCount, c4: utilityCount };
     state.activeGrenades = [];
     state.fireZones = [];
     state.activeC4 = [];
@@ -221,6 +233,39 @@
     loadArena(state.arenaIndex + 1);
     state.message = `Round terminé : +${bonus} points`;
     state.messageTime = 3;
+  }
+
+  function updateCharacterCards() {
+    if (!document.querySelectorAll) return;
+    document.querySelectorAll('.character-card').forEach((button, index) => {
+      button.classList.toggle('selected', index === state.characterIndex);
+    });
+  }
+
+  function selectCharacter(id) {
+    if (!CHARACTERS[id]) return;
+    state.character = id;
+    state.characterIndex = CHARACTER_ORDER.indexOf(id);
+    state.characterSelect = false;
+    const overlay = document.getElementById('character-select');
+    if (overlay) overlay.style.display = 'none';
+    const hud = document.getElementById('hud-character');
+    if (hud) hud.style.display = 'flex';
+    const portrait = document.getElementById('hud-portrait');
+    if (portrait) portrait.src = CHARACTERS[id].portrait;
+    const name = document.getElementById('hud-character-name');
+    if (name) name.textContent = CHARACTERS[id].name;
+    resetGame();
+    state.paused = false;
+  }
+
+  function openCharacterSelect() {
+    state.characterSelect = true;
+    state.paused = true;
+    const overlay = document.getElementById('character-select');
+    if (overlay) overlay.style.display = 'flex';
+    updateCharacterCards();
+    document.exitPointerLock();
   }
 
   function defaultUnlocked() {
@@ -356,11 +401,26 @@
       gamepadState.dualHeld = false;
       gamepadState.utilityHeld = false;
       gamepadState.c4Held = false;
+      gamepadState.characterDpadHeld = false;
+      gamepadState.characterConfirmHeld = false;
       return;
     }
     if (!AntiCheat.validateGamepad(pad)) {
       gamepadState.moveX = 0;
       gamepadState.moveY = 0;
+      return;
+    }
+    if (state.characterSelect) {
+      const left = Boolean(pad.buttons[14] && pad.buttons[14].pressed);
+      const right = Boolean(pad.buttons[15] && pad.buttons[15].pressed);
+      if ((left || right) && !gamepadState.characterDpadHeld) {
+        state.characterIndex = (state.characterIndex + (right ? 1 : -1) + CHARACTER_ORDER.length) % CHARACTER_ORDER.length;
+        updateCharacterCards();
+      }
+      gamepadState.characterDpadHeld = left || right;
+      const confirm = Boolean(pad.buttons[0] && pad.buttons[0].pressed);
+      if (confirm && !gamepadState.characterConfirmHeld) selectCharacter(CHARACTER_ORDER[state.characterIndex]);
+      gamepadState.characterConfirmHeld = confirm;
       return;
     }
     const deadzone = 0.18;
@@ -427,7 +487,7 @@
     const strafe = Math.max(-1, Math.min(1, keyboardStrafe + gamepadState.moveX));
     if (!forward && !strafe) return;
     const length = Math.hypot(forward, strafe);
-    const speed = (state.keys.shift || gamepadState.run ? 4 : 2.5) * dt / length;
+    const speed = (state.keys.shift || gamepadState.run ? 4 : 2.5) * CHARACTERS[state.character].speed * dt / length;
     const dx = (Math.cos(state.angle) * forward + Math.cos(state.angle + Math.PI / 2) * strafe) * speed;
     const dy = (Math.sin(state.angle) * forward + Math.sin(state.angle + Math.PI / 2) * strafe) * speed;
     tryMove(dx, dy);
@@ -475,8 +535,8 @@
       }
     }
     if (target && !weapon.explosion) {
-      let damage = weapon.damage;
-      if (weapon.critical && perfect) damage = weapon.critical;
+      let damage = weapon.damage * CHARACTERS[state.character].damage;
+      if (weapon.critical && perfect) damage = weapon.critical * CHARACTERS[state.character].damage;
       target.hp -= damage;
       if (weapon.knockback) {
         const dx = target.x - state.posX;
@@ -497,7 +557,7 @@
     const remaining = [];
     for (const enemy of state.enemies) {
       const distance = Math.hypot(enemy.x - x, enemy.y - y);
-      if (distance <= weapon.explosion) enemy.hp -= weapon.damage * (1 - distance / weapon.explosion * 0.5);
+      if (distance <= weapon.explosion) enemy.hp -= weapon.damage * CHARACTERS[state.character].damage * (1 - distance / weapon.explosion * 0.5);
       if (enemy.hp > 0) remaining.push(enemy);
       else {
         state.kills += 1;
@@ -569,7 +629,7 @@
       }
     }
     if (target) {
-      target.hp -= 50;
+      target.hp -= 50 * CHARACTERS[state.character].damage;
       if (target.hp <= 0) {
         removeEnemy(target);
         const id = currentWeaponId();
@@ -700,9 +760,10 @@
       spawnEnemy();
       state.message = 'Ennemis bonus !';
     } else if (event === 'bonus') {
-      state.health = Math.min(100, state.health + 25);
+      state.health = Math.min(CHARACTERS[state.character].health, state.health + 25);
       for (const id of Object.keys(WEAPONS)) state.ammoByWeapon[id] = WEAPONS[id].ammo;
-      state.utilityAmmo = { pulse: 2, semtex: 2, molotov: 2, flashbang: 2, c4: 2 };
+      const utilityCount = CHARACTERS[state.character].utility;
+      state.utilityAmmo = { pulse: utilityCount, semtex: utilityCount, molotov: utilityCount, flashbang: utilityCount, c4: utilityCount };
       state.message = 'Bonus : vie, munitions et grenades !';
     } else {
       state.message = 'Zone hostile : anti-campeur renforcé !';
@@ -1177,6 +1238,16 @@
   window.addEventListener('keydown', event => {
     if (!AntiCheat.validateEvent(event)) return;
     const key = event.key.toLowerCase();
+    if (state.characterSelect) {
+      if (key === '1') selectCharacter('gwaenosaure');
+      if (key === '2') selectCharacter('the-ironic-mask');
+      if (key === '3') selectCharacter('pool');
+      return;
+    }
+    if (key === 'p') {
+      openCharacterSelect();
+      return;
+    }
     state.keys[key] = true;
     if (key === 'r') startReload();
     if (key === 'm') toggleMode();
@@ -1214,8 +1285,16 @@
     requestAnimationFrame(frame);
   }
 
+  if (document.querySelectorAll) {
+    document.querySelectorAll('.character-card').forEach(button => {
+      button.addEventListener('click', () => selectCharacter(button.dataset.character));
+    });
+  }
+
   resize();
   resetGame();
+  state.characterSelect = true;
   state.paused = true;
+  updateCharacterCards();
   requestAnimationFrame(frame);
 })();
