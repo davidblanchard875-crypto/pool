@@ -7,6 +7,7 @@ Modèle 3D et animations dans `pool.glb`. Répliques comiques dans `pool_dialogu
 Ouvrir `index.html` dans un navigateur Windows, sans build ni dépendance externe. Prototype 2,5D inspiré de Call of Duty.
 
 - Style visuel cyberpunk néon inspiré de Cyberpunk 2077 4K ray tracing : reflets au sol, brume, pluie et HUD néon. C’est une approximation, pas un moteur ray tracing.
+- Performance graphique : mode automatique qui passe en qualité économique après des frames lentes, avec résolution interne plafonnée, moins de rays et effets allégés. Touche `K` pour cycle automatique, élevé ou économique.
 - Personnages jouables : Gwaenosaure, The Ironic Mask et POOL avec portraits 2D dans le HUD. Sélection au démarrage par clic ou touches 1/2/3 ; touche P pour changer de perso.
 - Pouvoirs/capacités : E ou D-pad bas active la capacité du perso avec un cooldown de 10 secondes. Un coéquipier IA attaque les ennemis ; utiliser une capacité près de lui active une synergie avec soin et boost de dégâts.
 - Décor destructible : POOL utilise sa compétence d’opérateur pour détruire les blocs `D` dans sa direction, avec des débris et un flash. Les murs `#` restent indestructibles.
@@ -32,7 +33,7 @@ Ouvrir `index.html` dans un navigateur Windows, sans build ni dépendance extern
 
 ### Contrôles
 
-- Clavier/souris : WASD pour déplacer, souris pour viser, clic pour tirer, R pour recharger, Shift pour courir.
+- Clavier/souris : WASD pour déplacer, souris pour viser, clic pour tirer, R pour recharger, Shift pour courir, K pour changer la qualité graphique.
 - Manette Windows : stick gauche pour déplacer, stick droit pour viser, A/RB/RT pour tirer, B pour recharger, X pour l’utilitaire, LB pour le couteau, LT pour le C4, Back pour changer de mode, D-pad haut pour changer d’utilitaire, D-pad gauche/droite pour changer d’arme, clic de stick droit pour le dual wield, Start pour pause/reprendre.
 
 ## Validation

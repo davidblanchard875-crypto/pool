@@ -65,6 +65,49 @@ test('POOL détruit les blocs D et crée des effets', () => {
   api.render();
 });
 
+test('le mode économique plafonne la résolution interne', () => {
+  const game = createGame();
+  game.context.innerWidth = 1920;
+  game.context.innerHeight = 1080;
+  game.api.setQuality('low');
+  const canvas = game.context.document.getElementById('game');
+  assert.ok(canvas.width <= 960);
+  assert.ok(canvas.height <= 540);
+  game.api.setQuality('high');
+  assert.equal(canvas.width, 1920);
+  assert.equal(canvas.height, 1080);
+});
+
+test('le mode automatique active l’économie après des frames lentes', () => {
+  const game = createGame();
+  game.context.innerWidth = 1920;
+  game.context.innerHeight = 1080;
+  game.api.setQuality('auto');
+  for (let frame = 0; frame < 60; frame += 1) game.api.updateQuality(0.04);
+  assert.equal(game.api.state.lowQuality, true);
+  const canvas = game.context.document.getElementById('game');
+  assert.ok(canvas.width <= 960);
+  assert.ok(canvas.height <= 540);
+  const fastGame = createGame();
+  fastGame.api.setQuality('auto');
+  for (let frame = 0; frame < 60; frame += 1) fastGame.api.updateQuality(1 / 60);
+  assert.equal(fastGame.api.state.lowQuality, false);
+});
+
+test('K change la qualité même en pause', () => {
+  const game = createGame();
+  const { state } = game.api;
+  state.characterSelect = false;
+  state.paused = true;
+  state.quality = 'auto';
+  press(game, 'k');
+  assert.equal(state.quality, 'high');
+  press(game, 'k');
+  assert.equal(state.quality, 'low');
+  press(game, 'k');
+  assert.equal(state.quality, 'auto');
+});
+
 test('le rendu haute résolution remplit tout le z-buffer', () => {
   const game = createGame();
   const canvas = game.context.document.getElementById('game');

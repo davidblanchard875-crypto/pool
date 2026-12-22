@@ -106,7 +106,11 @@
     fireZones: [],
     activeC4: [],
     debris: [],
-    demolitionFlash: 0
+    demolitionFlash: 0,
+    quality: 'auto',
+    lowQuality: false,
+    frameAverage: 0,
+    qualityTimer: 0
   };
   let zBuffer = [];
   let audioContext = null;
@@ -143,7 +147,7 @@
       !isWallCell(Math.floor(x + radius), Math.floor(y + radius));
   }
 
-  function spawnDebris(x, y, count = 14) {
+  function spawnDebris(x, y, count = isLowQuality() ? 6 : 14) {
     for (let i = 0; i < count; i += 1) {
       const life = 0.45 + Math.random() * 0.45;
       state.debris.push({
@@ -196,7 +200,7 @@
       spawnDebris(x + 0.5, y + 0.5);
       destroyed += 1;
     }
-    if (!destroyed) spawnDebris(state.posX + dirX * 1.5, state.posY + dirY * 1.5, 5);
+    if (!destroyed) spawnDebris(state.posX + dirX * 1.5, state.posY + dirY * 1.5, isLowQuality() ? 3 : 5);
     return destroyed;
   }
 
@@ -404,6 +408,8 @@
     state.gameOver = false;
     state.paused = false;
     state.antiCheatLock = false;
+    state.frameAverage = 0;
+    state.qualityTimer = 0;
     state.gameMode = 'elimination';
     state.mode = 'classique';
     state.faction = 'nexus';
@@ -1565,6 +1571,7 @@
   function render() {
     const width = canvas.width;
     const height = canvas.height;
+    const lowQuality = isLowQuality();
     const dirX = Math.cos(state.angle);
     const dirY = Math.sin(state.angle);
     const planeX = -dirY * FOV_PLANE;
@@ -1590,7 +1597,7 @@
     }
     if (zBuffer.length !== width) zBuffer = new Array(width);
     zBuffer.fill(Infinity);
-    const rayStep = width >= 2560 ? 4 : width >= 1600 ? 3 : 2;
+    const rayStep = lowQuality ? 4 : width >= 2560 ? 4 : width >= 1600 ? 3 : 2;
     for (let x = 0; x < width; x += rayStep) {
       const cameraX = 2 * x / width - 1;
       const rayX = dirX + planeX * cameraX;
@@ -1604,17 +1611,19 @@
       else if (hit.cell === 'D') ctx.fillStyle = `rgb(${shade * 0.45},${shade * 0.2},${shade * 0.55})`;
       else ctx.fillStyle = hit.side === 0 ? `rgb(${shade * 0.25},${shade * 0.15},${shade * 0.45})` : `rgb(${shade * 0.15},${shade * 0.25},${shade * 0.5})`;
       ctx.fillRect(x, height / 2 - lineHeight / 2, nextX - x, lineHeight);
-      ctx.strokeStyle = hit.cell === 'S' ? '#ff2b2b' : hit.cell === 'F' ? '#ff8a2b' : hit.cell === 'D' ? '#ffd34d' : hit.side === 0 ? '#ff2bd6' : '#00f0ff';
-      ctx.shadowColor = ctx.strokeStyle;
-      ctx.shadowBlur = 8;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(x, height / 2 - lineHeight / 2);
-      ctx.lineTo(nextX, height / 2 - lineHeight / 2);
-      ctx.moveTo(x, height / 2 + lineHeight / 2);
-      ctx.lineTo(nextX, height / 2 + lineHeight / 2);
-      ctx.stroke();
-      ctx.shadowBlur = 0;
+      if (!lowQuality) {
+        ctx.strokeStyle = hit.cell === 'S' ? '#ff2b2b' : hit.cell === 'F' ? '#ff8a2b' : hit.cell === 'D' ? '#ffd34d' : hit.side === 0 ? '#ff2bd6' : '#00f0ff';
+        ctx.shadowColor = ctx.strokeStyle;
+        ctx.shadowBlur = 8;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x, height / 2 - lineHeight / 2);
+        ctx.lineTo(nextX, height / 2 - lineHeight / 2);
+        ctx.moveTo(x, height / 2 + lineHeight / 2);
+        ctx.lineTo(nextX, height / 2 + lineHeight / 2);
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+      }
       zBuffer.fill(hit.distance, x, nextX);
     }
     const enemies = [...state.enemies].sort((a, b) => {
@@ -1636,19 +1645,21 @@
       const label = item.type === 'health' ? '+' : item.type === 'ammo' ? 'AMMO' : item.type === 'bonus' ? 'BONUS' : item.type === 'crate' ? 'COFFRE' : WEAPONS[item.weapon].name;
       drawMarker(item.x, item.y, color, label, dirX, dirY, planeX, planeY);
     }
-    const now = performance.now();
-    ctx.strokeStyle = 'rgba(0,200,255,0.18)';
-    ctx.lineWidth = 1;
-    for (const drop of rainDrops) {
-      const y = ((drop.y + now * drop.speed) % 1) * height;
-      const x = drop.x * width + y * 0.15;
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x - 4, y + 14);
-      ctx.stroke();
+    if (!lowQuality) {
+      const now = performance.now();
+      ctx.strokeStyle = 'rgba(0,200,255,0.18)';
+      ctx.lineWidth = 1;
+      for (const drop of rainDrops) {
+        const y = ((drop.y + now * drop.speed) % 1) * height;
+        const x = drop.x * width + y * 0.15;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - 4, y + 14);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(0,0,0,0.06)';
+      for (let y = 0; y < height; y += 4) ctx.fillRect(0, y, width, 1);
     }
-    ctx.fillStyle = 'rgba(0,0,0,0.06)';
-    for (let y = 0; y < height; y += 4) ctx.fillRect(0, y, width, 1);
     if (state.demolitionFlash > 0) {
       ctx.fillStyle = `rgba(0,240,255,${state.demolitionFlash * 0.5})`;
       ctx.fillRect(0, 0, width, height);
@@ -1734,9 +1745,51 @@
     }
   }
 
+  function isLowQuality() {
+    return state.quality === 'low' || (state.quality === 'auto' && state.lowQuality);
+  }
+
+  function setQuality(quality) {
+    if (!['auto', 'high', 'low'].includes(quality)) return;
+    state.quality = quality;
+    state.lowQuality = false;
+    state.frameAverage = 0;
+    state.qualityTimer = 0;
+    resize();
+    const labels = { auto: 'automatique', high: 'élevé', low: 'économique' };
+    state.message = `Graphisme : ${labels[quality]}`;
+    state.messageTime = 2;
+  }
+
+  function cycleQuality() {
+    const qualities = ['auto', 'high', 'low'];
+    const index = qualities.indexOf(state.quality);
+    setQuality(qualities[(index + 1) % qualities.length]);
+  }
+
+  function updateQuality(rawDt) {
+    if (state.quality !== 'auto' || state.lowQuality || !Number.isFinite(rawDt) || rawDt <= 0 || rawDt > 0.25) return;
+    state.frameAverage = state.frameAverage ? state.frameAverage * 0.9 + rawDt * 0.1 : rawDt;
+    state.qualityTimer += rawDt;
+    if (state.qualityTimer < 2) return;
+    if (state.frameAverage >= 0.033) {
+      state.lowQuality = true;
+      resize();
+      state.message = 'Graphisme économique activé automatiquement';
+      state.messageTime = 2;
+    }
+    state.qualityTimer = 0;
+    state.frameAverage = 0;
+  }
+
   function resize() {
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
+    const width = Math.max(1, window.innerWidth);
+    const height = Math.max(1, window.innerHeight);
+    const maxWidth = isLowQuality() ? 960 : 1920;
+    const maxHeight = isLowQuality() ? 540 : 1080;
+    const scale = Math.min(1, maxWidth / width, maxHeight / height);
+    canvas.width = Math.max(1, Math.floor(width * scale));
+    canvas.height = Math.max(1, Math.floor(height * scale));
   }
 
   canvas.addEventListener('click', event => {
@@ -1780,6 +1833,10 @@
       if (key === '3') selectCharacter('pool');
       return;
     }
+    if (key === 'k') {
+      cycleQuality();
+      return;
+    }
     if (key === 'p') {
       openCharacterSelect();
       return;
@@ -1820,8 +1877,10 @@
   window.addEventListener('resize', resize);
 
   function frame(time) {
-    const dt = Math.min((time - state.lastTime) / 1000 || 0, 0.05);
+    const rawDt = (time - state.lastTime) / 1000 || 0;
+    const dt = Math.min(rawDt, 0.05);
     state.lastTime = time;
+    updateQuality(rawDt);
     updateGamepad(dt);
     update(dt);
     render();
