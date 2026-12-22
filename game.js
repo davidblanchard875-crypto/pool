@@ -395,7 +395,7 @@
 
   function spawnWave() {
     if (!arena) return;
-    if ((state.gameMode === 'elimination' && state.wave === 3) || (state.arenaIndex % 3 === 2 && state.wave === 1)) {
+    if (arena.enemySpawns.length && ((state.gameMode === 'elimination' && state.wave === 3) || (state.arenaIndex % 3 === 2 && state.wave === 1))) {
       spawnBoss();
       state.spawnTimer = 0;
       return;
@@ -608,15 +608,19 @@
     }
   }
 
-  function removeEnemy(enemy) {
+  function registerEnemyDeath(enemy) {
     dropLoot(enemy);
-    state.enemies = state.enemies.filter(item => item !== enemy);
     state.kills += 1;
     if (enemy.type === 'traitor') {
       addScore(200);
       state.message = 'Traître éliminé !';
       state.messageTime = 2;
     } else addScore(100);
+  }
+
+  function removeEnemy(enemy) {
+    registerEnemyDeath(enemy);
+    state.enemies = state.enemies.filter(item => item !== enemy);
   }
 
   function fireSingle(weapon, offset) {
@@ -666,11 +670,7 @@
       const distance = Math.hypot(enemy.x - x, enemy.y - y);
       if (distance <= weapon.explosion) enemy.hp -= weapon.damage * CHARACTERS[state.character].damage * (state.damageBoost > 0 ? 1.5 : 1) * (1 + state.bonusDamage) * (1 - distance / weapon.explosion * 0.5);
       if (enemy.hp > 0) remaining.push(enemy);
-      else {
-        dropLoot(enemy);
-        state.kills += 1;
-        addScore(100);
-      }
+      else registerEnemyDeath(enemy);
     }
     state.enemies = remaining;
     const playerDistance = Math.hypot(state.posX - x, state.posY - y);
@@ -947,6 +947,7 @@
         if (state.health <= 0) endGame();
       }
     }
+    if (state.gameOver) return;
     for (const enemy of state.enemies) {
       for (const trap of arena.traps) {
         if (Math.hypot(enemy.x - (trap.x + 0.5), enemy.y - (trap.y + 0.5)) < 1.1) enemy.hp -= 12 * dt;
@@ -954,9 +955,7 @@
     }
     state.enemies = state.enemies.filter(enemy => {
       if (enemy.hp <= 0) {
-        dropLoot(enemy);
-        state.kills += 1;
-        addScore(100);
+        registerEnemyDeath(enemy);
         return false;
       }
       return true;
@@ -1171,12 +1170,14 @@
       const distance = Math.hypot(state.posX - item.x, state.posY - item.y);
       if (distance < 1) {
         if (item.type === 'health') {
-          state.health = Math.min(maxHealth(), state.health + 25 * rarityMultiplier);
-          state.message = '+25 PV';
+          const amount = Math.round(25 * rarityMultiplier);
+          state.health = Math.min(maxHealth(), state.health + amount);
+          state.message = `+${amount} PV`;
         } else if (item.type === 'ammo') {
           const id = currentWeaponId();
-          state.ammoByWeapon[id] = Math.min(WEAPONS[id].ammo, state.ammoByWeapon[id] + 10 * rarityMultiplier);
-          state.message = '+10 munitions';
+          const amount = Math.round(10 * rarityMultiplier);
+          state.ammoByWeapon[id] = Math.min(WEAPONS[id].ammo, state.ammoByWeapon[id] + amount);
+          state.message = `+${amount} munitions`;
         } else if (item.type === 'bonus') {
           addScore(50 * rarityMultiplier);
           state.message = `+${50 * rarityMultiplier} points`;
@@ -1187,8 +1188,9 @@
             if (!state.unlocked.includes(id)) state.unlocked.push(id);
             state.message = `Coffre arme : ${WEAPONS[id].name} !`;
           } else if (item.crateType === 'health') {
-            state.health = Math.min(maxHealth(), state.health + 50 * rarityMultiplier);
-            state.message = 'Coffre soin : +50 PV';
+            const amount = Math.round(50 * rarityMultiplier);
+            state.health = Math.min(maxHealth(), state.health + amount);
+            state.message = `Coffre soin : +${amount} PV`;
           } else if (item.crateType === 'utility') {
             for (const type of Object.keys(state.utilityAmmo)) state.utilityAmmo[type] += Math.max(1, Math.round(rarityMultiplier));
             state.message = 'Coffre utilitaires : +1 charge';
@@ -1201,6 +1203,7 @@
         } else if (item.type === 'equipment') {
           const id = item.weapon;
           state.ammoByWeapon[id] = WEAPONS[id].ammo;
+          if (!state.unlocked.includes(id)) state.unlocked.push(id);
           addScore(100 * rarityMultiplier);
           state.message = `Équipement récupéré : ${WEAPONS[id].name}`;
         }
@@ -1214,6 +1217,7 @@
 
   function updateEnemies(dt) {
     for (const enemy of state.enemies) {
+      if (state.gameOver) return;
       if (enemy.blind > 0) {
         enemy.blind -= dt;
         continue;
@@ -1380,12 +1384,16 @@
       state.posY = previousY;
     }
     updateEnemies(dt);
+    if (state.gameOver) return;
     updateTraps(dt);
+    if (state.gameOver) return;
     updateLoot(dt);
     updateMatchLoot(dt);
     updateAntiCamp(dt);
+    if (state.gameOver) return;
     updateAbility(dt);
     updateGrenades(dt);
+    if (state.gameOver) return;
     updateHotZone(dt);
     if (updateObjective(dt)) return;
     if (state.enemies.length === 0) {
@@ -1577,7 +1585,7 @@
     ctx.fillText(`Temps ${Math.ceil(state.matchTime)}s`, 16, 54);
     ctx.fillText(`Jeu ${state.gameMode} · ${state.mode} · ${state.faction}`, 16, 80);
     ctx.fillText(`Vague ${state.wave}`, 16, 106);
-    ctx.fillText(`Vie ${state.health}`, 16, 132);
+    ctx.fillText(`Vie ${Math.max(0, Math.ceil(state.health))}`, 16, 132);
     ctx.fillText(weaponLabel, 16, 158);
     ctx.fillText(`${ammoLabel} · ${state.utility} ${state.utilityAmmo[state.utility]} · C4 ${state.utilityAmmo.c4}`, 16, 184);
     ctx.fillText(`Score ${state.score}`, 16, 210);
