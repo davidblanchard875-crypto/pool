@@ -79,6 +79,9 @@
     materials: 0,
     reputation: 0,
     reputationTier: 0,
+    faction: 'nexus',
+    blackoutTimer: 0,
+    weaponStats: {},
     ally: null,
     allyTraitorTimer: 30,
     loot: [],
@@ -220,7 +223,7 @@
     state.posX = arena.playerSpawn.x;
     state.posY = arena.playerSpawn.y;
     state.angle = 0;
-    state.health = CHARACTERS[state.character].health + state.bonusHealth;
+    state.health = CHARACTERS[state.character].health + state.bonusHealth + (state.faction === 'iron' ? 20 : 0);
     state.wave = 1;
     state.enemies = [];
     state.matchTime = 120;
@@ -239,8 +242,16 @@
     state.spawnTimer = 0;
     state.currentSlot = 0;
     state.ammoByWeapon = {};
-    for (const [id, weapon] of Object.entries(WEAPONS)) state.ammoByWeapon[id] = weapon.ammo;
-    const utilityCount = CHARACTERS[state.character].utility;
+    state.weaponStats = {};
+    for (const [id, weapon] of Object.entries(WEAPONS)) {
+      state.ammoByWeapon[id] = weapon.ammo;
+      state.weaponStats[id] = {
+        damage: 0.8 + Math.random() * 0.5,
+        rate: 0.8 + Math.random() * 0.4,
+        range: 0.8 + Math.random() * 0.4
+      };
+    }
+    const utilityCount = CHARACTERS[state.character].utility + (state.faction === 'void' ? 1 : 0);
     state.utilityAmmo = { pulse: utilityCount, semtex: utilityCount, molotov: utilityCount, flashbang: utilityCount, c4: utilityCount };
     state.activeGrenades = [];
     state.fireZones = [];
@@ -254,7 +265,8 @@
     state.malusTimer = 0;
     const characterIndex = CHARACTER_ORDER.indexOf(state.character);
     const allyId = CHARACTER_ORDER[(characterIndex + 1) % CHARACTER_ORDER.length];
-    state.ally = { id: allyId, x: state.posX + 1, y: state.posY, cooldown: 0 };
+    const allyRoles = { gwaenosaure: 'dps', 'the-ironic-mask': 'tank', pool: 'healer' };
+    state.ally = { id: allyId, role: allyRoles[allyId], x: state.posX + 1, y: state.posY, cooldown: 0 };
     state.allyTraitorTimer = 30;
     state.loot = [];
     state.matchLootTimer = 25;
@@ -358,8 +370,20 @@
     state.enemies.push({ x: spawn.x, y: spawn.y, hp: stats.hp, cooldown: 0, type, speed: stats.speed, damage: stats.damage });
   }
 
+  function spawnBoss() {
+    const spawn = arena.enemySpawns[Math.floor(Math.random() * arena.enemySpawns.length)];
+    state.enemies.push({ x: spawn.x, y: spawn.y, hp: 600, cooldown: 0, type: 'boss', speed: 0.5, damage: 30 });
+    state.message = 'Boss arrived !';
+    state.messageTime = 3;
+  }
+
   function spawnWave() {
     if (!arena) return;
+    if ((state.gameMode === 'elimination' && state.wave === 3) || (state.arenaIndex % 3 === 2 && state.wave === 1)) {
+      spawnBoss();
+      state.spawnTimer = 0;
+      return;
+    }
     const count = state.mode === 'mutation'
       ? Math.min(1 + state.wave, arena.enemySpawns.length)
       : Math.min(2 + state.wave, arena.enemySpawns.length);
@@ -405,6 +429,15 @@
       }
     }
     state.message = 'Arène en mutation !';
+    state.messageTime = 2;
+  }
+
+  function cycleFaction() {
+    const factions = ['nexus', 'iron', 'void'];
+    const index = factions.indexOf(state.faction);
+    state.faction = factions[(index + 1) % factions.length];
+    loadArena(state.arenaIndex);
+    state.message = `Faction : ${state.faction}`;
     state.messageTime = 2;
   }
 
@@ -633,11 +666,18 @@
   function fireSlot(slot) {
     if (state.paused || state.gameOver || state.reloading > 0 || state.slotCooldown[slot] > 0) return;
     const id = state.loadout[slot];
-    const weapon = WEAPONS[id];
+    const baseWeapon = WEAPONS[id];
     if (state.ammoByWeapon[id] <= 0) {
       startReload();
       return;
     }
+    const stats = state.weaponStats[id] || { damage: 1, rate: 1, range: 1 };
+    const weapon = {
+      ...baseWeapon,
+      damage: baseWeapon.damage * stats.damage,
+      rate: baseWeapon.rate * stats.rate,
+      range: baseWeapon.range * stats.range
+    };
     state.slotCooldown[slot] = weapon.rate;
     state.muzzle = 0.06;
     state.recoil = 0.08;
@@ -847,7 +887,11 @@
   }
 
   function triggerEvent() {
-    const event = arena.event;
+    let event = arena.event;
+    const roll = Math.random();
+    if (roll < 0.15) event = 'blackout';
+    else if (roll < 0.3) event = 'meteor';
+    else if (roll < 0.45) event = 'tempete';
     state.eventActive = event;
     state.eventTime = 10;
     if (event === 'pieges') {
@@ -858,11 +902,21 @@
       spawnEnemy();
       state.message = 'Ennemis bonus !';
     } else if (event === 'bonus') {
-      state.health = Math.min(CHARACTERS[state.character].health, state.health + 25);
+      state.health = Math.min(CHARACTERS[state.character].health + state.bonusHealth, state.health + 25);
       for (const id of Object.keys(WEAPONS)) state.ammoByWeapon[id] = WEAPONS[id].ammo;
-      const utilityCount = CHARACTERS[state.character].utility;
+      const utilityCount = CHARACTERS[state.character].utility + (state.faction === 'void' ? 1 : 0);
       state.utilityAmmo = { pulse: utilityCount, semtex: utilityCount, molotov: utilityCount, flashbang: utilityCount, c4: utilityCount };
       state.message = 'Bonus : vie, munitions et grenades !';
+    } else if (event === 'blackout') {
+      state.blackoutTimer = 5;
+      state.message = 'Blackout !';
+    } else if (event === 'meteor') {
+      const spawn = arena.enemySpawns[Math.floor(Math.random() * arena.enemySpawns.length)];
+      explodeAt(spawn.x, spawn.y, { explosion: 3, damage: 100 });
+      state.message = 'Météore !';
+    } else if (event === 'tempete') {
+      state.trapBoost = 10;
+      state.message = 'Tempête de pièges !';
     } else {
       state.message = 'Zone hostile : anti-campeur renforcé !';
     }
@@ -1020,6 +1074,15 @@
       if (canMove(state.ally.x, state.ally.y + dy / distance * speed)) state.ally.y += dy / distance * speed;
     }
     state.ally.cooldown -= dt;
+    if (state.ally.role === 'healer') {
+      if (state.ally.cooldown <= 0) {
+        state.health = Math.min(CHARACTERS[state.character].health + state.bonusHealth, state.health + 10);
+        state.ally.cooldown = 5;
+        state.message = 'Soin du coéquipier !';
+        state.messageTime = 1.5;
+      }
+      return;
+    }
     if (state.ally.cooldown > 0) return;
     let target = null;
     let bestDistance = Infinity;
@@ -1067,7 +1130,8 @@
     if (roll < 0.35) type = 'health';
     else if (roll < 0.65) type = 'ammo';
     else if (roll < 0.85) type = 'equipment';
-    const item = { x: enemy.x, y: enemy.y, type, ttl: 20, rarity: rollRarity() };
+    if (enemy.type === 'boss') type = 'equipment';
+    const item = { x: enemy.x, y: enemy.y, type, ttl: 20, rarity: enemy.type === 'boss' ? RARITIES[3] : rollRarity() };
     if (type === 'equipment') item.weapon = LOADOUT_ORDER[Math.floor(Math.random() * LOADOUT_ORDER.length)];
     state.loot.push(item);
     state.materials += 1;
@@ -1142,18 +1206,19 @@
       const dy = state.posY - enemy.y;
       const distance = Math.hypot(dx, dy);
       enemy.cooldown -= dt;
-      if (enemy.type === 'sniper') {
-        if (distance > 3 && distance < 10) {
+      if (enemy.type === 'sniper' || enemy.type === 'boss') {
+        const maxRange = enemy.type === 'boss' ? 12 : 10;
+        if (distance > 3 && distance < maxRange) {
           const wall = castRay(dx / distance, dy / distance);
           if (wall.distance > distance && enemy.cooldown <= 0) {
-            state.health -= enemy.damage;
+            state.health -= enemy.damage * (state.ally && state.ally.role === 'tank' && Math.hypot(state.ally.x - state.posX, state.ally.y - state.posY) < 5 ? 0.9 : 1);
             enemy.cooldown = 2;
             playTone(500, 0.08, 'square');
-            state.message = 'Sniper touche !';
+            state.message = enemy.type === 'boss' ? 'Boss attaque !' : 'Sniper touche !';
             state.messageTime = 1;
             if (state.health <= 0) endGame();
           }
-        } else if (distance >= 10) {
+        } else if (distance >= maxRange) {
           const speed = enemy.speed * dt;
           if (canMove(enemy.x + dx / distance * speed, enemy.y)) enemy.x += dx / distance * speed;
           if (canMove(enemy.x, enemy.y + dy / distance * speed)) enemy.y += dy / distance * speed;
@@ -1168,7 +1233,7 @@
         if (canMove(enemy.x, enemy.y + moveY)) enemy.y += moveY;
       }
       if (distance < 0.75 && enemy.cooldown <= 0) {
-        state.health -= enemy.damage;
+        state.health -= enemy.damage * (state.ally && state.ally.role === 'tank' && Math.hypot(state.ally.x - state.posX, state.ally.y - state.posY) < 5 ? 0.9 : 1);
         enemy.cooldown = 1;
         playTone(90, 0.12, 'sawtooth');
         if (state.health <= 0) endGame();
@@ -1253,6 +1318,7 @@
       if (state.eventTime <= 0) state.eventActive = null;
     }
     if (state.trapBoost > 0) state.trapBoost -= dt;
+    state.blackoutTimer = Math.max(0, state.blackoutTimer - dt);
     if (state.mode === 'mutation') {
       state.mutationTimer -= dt;
       if (state.mutationTimer <= 0) {
@@ -1328,14 +1394,14 @@
     const transformY = inverseDeterminant * (-planeY * spriteX + planeX * spriteY);
     if (transformY <= 0.1) return;
     const screenX = canvas.width / 2 * (1 + transformX / transformY);
-    const sizeFactor = enemy.type === 'monster' ? 0.8 : enemy.type === 'tank' ? 0.85 : enemy.type === 'rusher' ? 0.55 : enemy.type === 'sniper' ? 0.6 : 0.65;
+    const sizeFactor = enemy.type === 'boss' ? 1.1 : enemy.type === 'monster' ? 0.8 : enemy.type === 'tank' ? 0.85 : enemy.type === 'rusher' ? 0.55 : enemy.type === 'sniper' ? 0.6 : 0.65;
     const size = Math.abs(canvas.height / transformY) * sizeFactor;
     if (screenX < -size || screenX > canvas.width + size) return;
     const column = Math.max(0, Math.min(canvas.width - 1, Math.floor(screenX)));
     if (transformY > zBuffer[column]) return;
     const top = canvas.height / 2 - size / 2;
-    const color = enemy.type === 'traitor' ? '#ff2bd6' : enemy.type === 'monster' ? '#7a2bd4' : enemy.type === 'tank' ? '#7a1f1f' : enemy.type === 'rusher' ? '#d97a2b' : enemy.type === 'sniper' ? '#2b7ad9' : '#b52b2b';
-    const headColor = enemy.type === 'traitor' ? '#ff8ad8' : enemy.type === 'monster' ? '#b26bff' : enemy.type === 'tank' ? '#b52b2b' : enemy.type === 'rusher' ? '#ffb36b' : enemy.type === 'sniper' ? '#6bb6ff' : '#e05a4a';
+    const color = enemy.type === 'boss' ? '#4a0f0f' : enemy.type === 'traitor' ? '#ff2bd6' : enemy.type === 'monster' ? '#7a2bd4' : enemy.type === 'tank' ? '#7a1f1f' : enemy.type === 'rusher' ? '#d97a2b' : enemy.type === 'sniper' ? '#2b7ad9' : '#b52b2b';
+    const headColor = enemy.type === 'boss' ? '#ff2bd6' : enemy.type === 'traitor' ? '#ff8ad8' : enemy.type === 'monster' ? '#b26bff' : enemy.type === 'tank' ? '#b52b2b' : enemy.type === 'rusher' ? '#ffb36b' : enemy.type === 'sniper' ? '#6bb6ff' : '#e05a4a';
     ctx.fillStyle = color;
     ctx.fillRect(screenX - size * 0.22, top + size * 0.25, size * 0.44, size * 0.65);
     ctx.fillStyle = headColor;
@@ -1484,12 +1550,16 @@
     const ammoLabel = state.dualWield
       ? `Mun ${state.ammoByWeapon[state.loadout[0]]}/${WEAPONS[state.loadout[0]].ammo} | ${state.ammoByWeapon[state.loadout[1]]}/${WEAPONS[state.loadout[1]].ammo}`
       : `Mun ${ammo}/${weapon.ammo}`;
+    if (state.blackoutTimer > 0) {
+      ctx.fillStyle = 'rgba(0,0,0,0.65)';
+      ctx.fillRect(0, 0, width, height);
+    }
     ctx.textAlign = 'left';
     ctx.font = '18px monospace';
     ctx.fillStyle = '#00f0ff';
     ctx.fillText(`Arène ${state.arenaIndex + 1}/${ArenaSystem.count}`, 16, 28);
     ctx.fillText(`Temps ${Math.ceil(state.matchTime)}s`, 16, 54);
-    ctx.fillText(`Jeu ${state.gameMode} · ${state.mode}`, 16, 80);
+    ctx.fillText(`Jeu ${state.gameMode} · ${state.mode} · ${state.faction}`, 16, 80);
     ctx.fillText(`Vague ${state.wave}`, 16, 106);
     ctx.fillText(`Vie ${state.health}`, 16, 132);
     ctx.fillText(weaponLabel, 16, 158);
@@ -1500,7 +1570,7 @@
     ctx.fillText(`Anti-triche ${AntiCheat.getSuspicion()}%`, width - 16, 28);
     ctx.fillText(`Anti-campeur ${campPercent}%`, width - 16, 54);
     if (state.eventActive) ctx.fillText(`Événement ${state.eventActive} ${Math.ceil(state.eventTime)}s`, width - 16, 80);
-    if (state.ally) ctx.fillText(`Allié ${CHARACTERS[state.ally.id].name}`, width - 16, 106);
+    if (state.ally) ctx.fillText(`Allié ${CHARACTERS[state.ally.id].name} (${state.ally.role})`, width - 16, 106);
     if (state.enemies.some(enemy => enemy.type === 'traitor')) ctx.fillText('Traître actif', width - 16, 184);
     if (state.malusTimer > 0) ctx.fillText(state.malus, width - 16, 210);
     ctx.fillText(`Comp ${state.skillPoints} · Rép ${state.reputation} · Mat ${state.materials}`, width - 16, 236);
@@ -1595,6 +1665,7 @@
     if (key === 'v') melee();
     if (key === 'e') useAbility();
     if (key === 'x') craft();
+    if (key === 'l') cycleFaction();
     if (key === '7') spendSkill('vitality');
     if (key === '8') spendSkill('damage');
     if (key === '9') spendSkill('cooldown');

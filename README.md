@@ -13,6 +13,7 @@ Ouvrir `index.html` dans un navigateur Windows, sans build ni dépendance extern
 - Butin à la mort des ennemis : PV, munitions, bonus de score ou équipement récupérable automatiquement au contact.
 - Coffres de butin pendant les rounds : apparaissent toutes les 25 secondes et s’ouvrent au contact (arme, soin, utilitaires ou score).
 - Pack progression : arbre de compétences (touches 7/8/9), rareté du loot avec multiplicateurs, crafting (touche X, 3 matériaux) et réputation avec niveaux de bonus.
+- Pack combat : boss de round, factions (touche L), rôles des coéquipiers (DPS/tank/soigneur), stats aléatoires des armes et événements dynamiques (blackout, météore, tempête).
 
 - 12 000 arènes générées procéduralement, petites ou grandes.
 - Mode Mutation (touche M ou bouton Y) : arènes modifiées toutes les 6 secondes et monstres plus rapides et résistants.
