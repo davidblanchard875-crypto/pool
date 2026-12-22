@@ -49,6 +49,11 @@
     character: 'pool',
     characterSelect: true,
     characterIndex: 2,
+    abilityCooldown: 0,
+    abilityActive: 0,
+    synergyActive: 0,
+    damageBoost: 0,
+    ally: null,
     gameMode: 'elimination',
     loadout: ['pulse9', 'swift9'],
     currentSlot: 0,
@@ -86,7 +91,8 @@
     utilityHeld: false,
     c4Held: false,
     characterDpadHeld: false,
-    characterConfirmHeld: false
+    characterConfirmHeld: false,
+    abilityHeld: false
   };
   const rainDrops = Array.from({ length: 80 }, () => ({ x: Math.random(), y: Math.random(), speed: 0.0005 + Math.random() * 0.001 }));
 
@@ -210,6 +216,13 @@
     state.activeGrenades = [];
     state.fireZones = [];
     state.activeC4 = [];
+    state.abilityCooldown = 0;
+    state.abilityActive = 0;
+    state.synergyActive = 0;
+    state.damageBoost = 0;
+    const characterIndex = CHARACTER_ORDER.indexOf(state.character);
+    const allyId = CHARACTER_ORDER[(characterIndex + 1) % CHARACTER_ORDER.length];
+    state.ally = { id: allyId, x: state.posX + 1, y: state.posY, cooldown: 0 };
     state.meleeCooldown = 0;
     state.kills = 0;
     state.roundShots = 0;
@@ -403,6 +416,7 @@
       gamepadState.c4Held = false;
       gamepadState.characterDpadHeld = false;
       gamepadState.characterConfirmHeld = false;
+      gamepadState.abilityHeld = false;
       return;
     }
     if (!AntiCheat.validateGamepad(pad)) {
@@ -478,6 +492,9 @@
     const c4Pressed = Boolean(pad.buttons[6] && pad.buttons[6].pressed);
     if (c4Pressed && !gamepadState.c4Held) placeC4();
     gamepadState.c4Held = c4Pressed;
+    const abilityPressed = Boolean(pad.buttons[13] && pad.buttons[13].pressed);
+    if (abilityPressed && !gamepadState.abilityHeld) useAbility();
+    gamepadState.abilityHeld = abilityPressed;
   }
 
   function updatePlayer(dt) {
@@ -535,8 +552,8 @@
       }
     }
     if (target && !weapon.explosion) {
-      let damage = weapon.damage * CHARACTERS[state.character].damage;
-      if (weapon.critical && perfect) damage = weapon.critical * CHARACTERS[state.character].damage;
+      let damage = weapon.damage * CHARACTERS[state.character].damage * (state.damageBoost > 0 ? 1.5 : 1);
+      if (weapon.critical && perfect) damage = weapon.critical * CHARACTERS[state.character].damage * (state.damageBoost > 0 ? 1.5 : 1);
       target.hp -= damage;
       if (weapon.knockback) {
         const dx = target.x - state.posX;
@@ -557,7 +574,7 @@
     const remaining = [];
     for (const enemy of state.enemies) {
       const distance = Math.hypot(enemy.x - x, enemy.y - y);
-      if (distance <= weapon.explosion) enemy.hp -= weapon.damage * CHARACTERS[state.character].damage * (1 - distance / weapon.explosion * 0.5);
+      if (distance <= weapon.explosion) enemy.hp -= weapon.damage * CHARACTERS[state.character].damage * (state.damageBoost > 0 ? 1.5 : 1) * (1 - distance / weapon.explosion * 0.5);
       if (enemy.hp > 0) remaining.push(enemy);
       else {
         state.kills += 1;
@@ -629,7 +646,7 @@
       }
     }
     if (target) {
-      target.hp -= 50 * CHARACTERS[state.character].damage;
+      target.hp -= 50 * CHARACTERS[state.character].damage * (state.damageBoost > 0 ? 1.5 : 1);
       if (target.hp <= 0) {
         removeEnemy(target);
         const id = currentWeaponId();
@@ -824,6 +841,71 @@
     }
   }
 
+  function useAbility() {
+    if (state.paused || state.gameOver || state.abilityCooldown > 0) return;
+    state.abilityCooldown = 10;
+    state.abilityActive = 5;
+    if (state.character === 'gwaenosaure') {
+      const dx = Math.cos(state.angle) * 2;
+      const dy = Math.sin(state.angle) * 2;
+      if (canMove(state.posX + dx, state.posY + dy)) {
+        state.posX += dx;
+        state.posY += dy;
+      }
+      state.damageBoost = 5;
+      state.message = 'Dash Néon activé !';
+    } else if (state.character === 'the-ironic-mask') {
+      state.health = Math.min(CHARACTERS[state.character].health, state.health + 30);
+      for (const enemy of state.enemies) {
+        if (Math.hypot(enemy.x - state.posX, enemy.y - state.posY) < 3) enemy.blind = 2;
+      }
+      state.message = 'Masque Ironique : bouclier !';
+    } else {
+      state.health = Math.min(CHARACTERS[state.character].health, state.health + 25);
+      state.message = 'Soin Pool activé !';
+    }
+    state.messageTime = 2;
+    if (state.ally && Math.hypot(state.ally.x - state.posX, state.ally.y - state.posY) < 5) {
+      state.synergyActive = 5;
+      state.damageBoost = 5;
+      state.health = Math.min(CHARACTERS[state.character].health, state.health + 20);
+      state.message = `Synergie avec ${CHARACTERS[state.ally.id].name} activée !`;
+      state.messageTime = 2;
+    }
+  }
+
+  function updateAbility(dt) {
+    state.abilityCooldown = Math.max(0, state.abilityCooldown - dt);
+    state.abilityActive = Math.max(0, state.abilityActive - dt);
+    state.synergyActive = Math.max(0, state.synergyActive - dt);
+    state.damageBoost = Math.max(0, state.damageBoost - dt);
+    if (!state.ally) return;
+    const dx = state.posX - state.ally.x;
+    const dy = state.posY - state.ally.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance > 2) {
+      const speed = 1.5 * dt;
+      if (canMove(state.ally.x + dx / distance * speed, state.ally.y)) state.ally.x += dx / distance * speed;
+      if (canMove(state.ally.x, state.ally.y + dy / distance * speed)) state.ally.y += dy / distance * speed;
+    }
+    state.ally.cooldown -= dt;
+    if (state.ally.cooldown > 0) return;
+    let target = null;
+    let bestDistance = Infinity;
+    for (const enemy of state.enemies) {
+      const enemyDistance = Math.hypot(enemy.x - state.ally.x, enemy.y - state.ally.y);
+      if (enemyDistance < 8 && enemyDistance < bestDistance) {
+        target = enemy;
+        bestDistance = enemyDistance;
+      }
+    }
+    if (target) {
+      target.hp -= 20 * CHARACTERS[state.ally.id].damage * (state.synergyActive > 0 ? 1.5 : 1);
+      state.ally.cooldown = 1;
+      if (target.hp <= 0) removeEnemy(target);
+    }
+  }
+
   function updateEnemies(dt) {
     for (const enemy of state.enemies) {
       if (enemy.blind > 0) {
@@ -986,6 +1068,7 @@
     updateEnemies(dt);
     updateTraps(dt);
     updateAntiCamp(dt);
+    updateAbility(dt);
     updateGrenades(dt);
     updateHotZone(dt);
     if (updateObjective(dt)) return;
@@ -1116,6 +1199,7 @@
     for (const grenade of state.activeGrenades) drawMarker(grenade.x, grenade.y, '#ffd34d', '', dirX, dirY, planeX, planeY);
     for (const zone of state.fireZones) drawMarker(zone.x, zone.y, '#ff6b2b', 'FEU', dirX, dirY, planeX, planeY);
     for (const c4 of state.activeC4) drawMarker(c4.x, c4.y, '#ff3b3b', 'C4', dirX, dirY, planeX, planeY);
+    if (state.ally) drawMarker(state.ally.x, state.ally.y, '#4dff88', CHARACTERS[state.ally.id].name, dirX, dirY, planeX, planeY);
     const now = performance.now();
     ctx.strokeStyle = 'rgba(0,200,255,0.18)';
     ctx.lineWidth = 1;
@@ -1177,6 +1261,9 @@
     ctx.fillText(`Anti-triche ${AntiCheat.getSuspicion()}%`, width - 16, 28);
     ctx.fillText(`Anti-campeur ${campPercent}%`, width - 16, 54);
     if (state.eventActive) ctx.fillText(`Événement ${state.eventActive} ${Math.ceil(state.eventTime)}s`, width - 16, 80);
+    if (state.ally) ctx.fillText(`Allié ${CHARACTERS[state.ally.id].name}`, width - 16, 106);
+    if (state.synergyActive > 0) ctx.fillText(`Synergie ${Math.ceil(state.synergyActive)}s`, width - 16, 132);
+    ctx.fillText(`Capacité ${state.abilityCooldown > 0 ? Math.ceil(state.abilityCooldown) + 's' : 'PRÊTE'}`, width - 16, 158);
     if (state.reloading > 0) {
       ctx.textAlign = 'left';
       ctx.fillText('RECHARGEMENT...', 16, 236);
@@ -1263,6 +1350,7 @@
     if (key === 'c') placeC4();
     if (key === 'f') toggleDualWield();
     if (key === 'v') melee();
+    if (key === 'e') useAbility();
     if (event.code === 'Space') {
       shoot();
       event.preventDefault();
