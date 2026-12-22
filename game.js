@@ -19,7 +19,7 @@
     paused: true,
     gameOver: false,
     reloading: 0,
-    shootCooldown: 0,
+    slotCooldown: [0, 0],
     muzzle: 0,
     recoil: 0,
     message: '',
@@ -44,7 +44,7 @@
     loadout: ['pulse9', 'swift9'],
     currentSlot: 0,
     ammoByWeapon: {},
-    grenades: 2,
+    utilityAmmo: { pulse: 2, semtex: 2, molotov: 2, flashbang: 2, c4: 2 },
     activeGrenades: [],
     meleeCooldown: 0,
     kills: 0,
@@ -53,7 +53,11 @@
     objective: null,
     hotZone: null,
     hotZoneTimer: 30,
-    unlocked: ['pulse9', 'swift9']
+    unlocked: ['pulse9', 'swift9'],
+    dualWield: false,
+    utility: 'pulse',
+    fireZones: [],
+    activeC4: []
   };
   let zBuffer = [];
   let audioContext = null;
@@ -68,7 +72,10 @@
     grenadeHeld: false,
     meleeHeld: false,
     gameModeHeld: false,
-    dpadHeld: false
+    dpadHeld: false,
+    dualHeld: false,
+    utilityHeld: false,
+    c4Held: false
   };
 
   function isWallCell(x, y) {
@@ -181,13 +188,15 @@
     state.campTime = 0;
     state.campWarned = false;
     state.reloading = 0;
-    state.shootCooldown = 0;
+    state.slotCooldown = [0, 0];
     state.spawnTimer = 0;
     state.currentSlot = 0;
     state.ammoByWeapon = {};
     for (const [id, weapon] of Object.entries(WEAPONS)) state.ammoByWeapon[id] = weapon.ammo;
-    state.grenades = 2;
+    state.utilityAmmo = { pulse: 2, semtex: 2, molotov: 2, flashbang: 2, c4: 2 };
     state.activeGrenades = [];
+    state.fireZones = [];
+    state.activeC4 = [];
     state.meleeCooldown = 0;
     state.kills = 0;
     state.roundShots = 0;
@@ -213,6 +222,10 @@
     state.messageTime = 3;
   }
 
+  function defaultUnlocked() {
+    return Object.keys(WEAPON_UNLOCKS).filter(id => WEAPON_UNLOCKS[id] === 0);
+  }
+
   function resetGame() {
     state.score = 0;
     state.gameOver = false;
@@ -222,7 +235,9 @@
     state.mode = 'classique';
     state.loadout = ['pulse9', 'swift9'];
     state.currentSlot = 0;
-    state.unlocked = ['pulse9', 'swift9'];
+    state.unlocked = defaultUnlocked();
+    state.dualWield = false;
+    state.utility = 'pulse';
     AntiCheat.reset();
     loadArena(0);
   }
@@ -337,6 +352,9 @@
       gamepadState.meleeHeld = false;
       gamepadState.gameModeHeld = false;
       gamepadState.dpadHeld = false;
+      gamepadState.dualHeld = false;
+      gamepadState.utilityHeld = false;
+      gamepadState.c4Held = false;
       return;
     }
     if (!AntiCheat.validateGamepad(pad)) {
@@ -390,6 +408,15 @@
     const dpadPressed = Boolean((pad.buttons[14] && pad.buttons[14].pressed) || (pad.buttons[15] && pad.buttons[15].pressed));
     if (dpadPressed && !gamepadState.dpadHeld) switchSlot();
     gamepadState.dpadHeld = dpadPressed;
+    const dualPressed = Boolean(pad.buttons[11] && pad.buttons[11].pressed);
+    if (dualPressed && !gamepadState.dualHeld) toggleDualWield();
+    gamepadState.dualHeld = dualPressed;
+    const utilityPressed = Boolean(pad.buttons[12] && pad.buttons[12].pressed);
+    if (utilityPressed && !gamepadState.utilityHeld) cycleUtility();
+    gamepadState.utilityHeld = utilityPressed;
+    const c4Pressed = Boolean(pad.buttons[6] && pad.buttons[6].pressed);
+    if (c4Pressed && !gamepadState.c4Held) placeC4();
+    gamepadState.c4Held = c4Pressed;
   }
 
   function updatePlayer(dt) {
@@ -406,9 +433,13 @@
   }
 
   function startReload() {
-    const id = currentWeaponId();
-    const weapon = WEAPONS[id];
-    if (state.reloading <= 0 && state.ammoByWeapon[id] < weapon.ammo && !state.gameOver) {
+    if (state.reloading > 0 || state.gameOver) return;
+    let needsReload = false;
+    for (const slot of [0, 1]) {
+      const id = state.loadout[slot];
+      if (state.ammoByWeapon[id] < WEAPONS[id].ammo) needsReload = true;
+    }
+    if (needsReload) {
       state.reloading = 1.5;
       playTone(300, 0.08, 'triangle');
     }
@@ -479,15 +510,15 @@
     if (state.health <= 0) endGame();
   }
 
-  function shoot() {
-    if (state.paused || state.gameOver || state.reloading > 0 || state.shootCooldown > 0) return;
-    const id = currentWeaponId();
+  function fireSlot(slot) {
+    if (state.paused || state.gameOver || state.reloading > 0 || state.slotCooldown[slot] > 0) return;
+    const id = state.loadout[slot];
     const weapon = WEAPONS[id];
     if (state.ammoByWeapon[id] <= 0) {
       startReload();
       return;
     }
-    state.shootCooldown = weapon.rate;
+    state.slotCooldown[slot] = weapon.rate;
     state.muzzle = 0.06;
     state.recoil = 0.08;
     playTone(140, 0.06, 'square');
@@ -505,6 +536,19 @@
     state.roundShots += 1;
     if (anyHit) state.roundHits += 1;
     AntiCheat.registerShot(anyHit, perfect);
+  }
+
+  function shoot() {
+    if (state.dualWield) {
+      fireSlot(0);
+      fireSlot(1);
+    } else fireSlot(state.currentSlot);
+  }
+
+  function toggleDualWield() {
+    state.dualWield = !state.dualWield;
+    state.message = state.dualWield ? 'Dual wield activé : deux armes !' : 'Dual wield désactivé';
+    state.messageTime = 2;
   }
 
   function melee() {
@@ -535,32 +579,112 @@
     }
   }
 
+  function cycleUtility() {
+    const index = UTILITY_TYPES.indexOf(state.utility);
+    state.utility = UTILITY_TYPES[(index + 1) % UTILITY_TYPES.length];
+    state.message = `Utilitaire : ${state.utility}`;
+    state.messageTime = 1.5;
+  }
+
   function throwGrenade() {
-    if (state.paused || state.gameOver || state.grenades <= 0) return;
-    state.grenades -= 1;
+    if (state.paused || state.gameOver) return;
+    const type = state.utility;
+    if (state.utilityAmmo[type] <= 0) return;
+    state.utilityAmmo[type] -= 1;
     let x = state.posX + Math.cos(state.angle) * 3;
     let y = state.posY + Math.sin(state.angle) * 3;
     if (!canMove(x, y)) {
       x = state.posX + Math.cos(state.angle);
       y = state.posY + Math.sin(state.angle);
     }
-    state.activeGrenades.push({ x, y, timer: 1.5 });
-    state.message = 'Grenade Pulse lancée !';
+    if (type === 'flashbang') {
+      for (const enemy of state.enemies) {
+        if (Math.hypot(enemy.x - state.posX, enemy.y - state.posY) < 4) enemy.blind = 3;
+      }
+      state.message = 'Flashbang : ennemis aveugles !';
+      state.messageTime = 2;
+      return;
+    }
+    if (type === 'molotov') {
+      state.fireZones.push({ x, y, time: 5, radius: 1.5 });
+      state.message = 'Molotov : zone de feu !';
+      state.messageTime = 2;
+      return;
+    }
+    const grenade = { x, y, timer: type === 'semtex' ? 2 : 1.5, type, target: null };
+    if (type === 'semtex') {
+      let best = null;
+      let bestDifference = 0.2;
+      for (const enemy of state.enemies) {
+        const dx = enemy.x - state.posX;
+        const dy = enemy.y - state.posY;
+        const distance = Math.hypot(dx, dy);
+        const difference = Math.abs(normalizeAngle(Math.atan2(dy, dx) - state.angle));
+        if (distance < 8 && difference < bestDifference) {
+          best = enemy;
+          bestDifference = difference;
+        }
+      }
+      if (best) {
+        grenade.target = best;
+        grenade.x = best.x;
+        grenade.y = best.y;
+      }
+    }
+    state.activeGrenades.push(grenade);
+    state.message = `Grenade ${type} lancée !`;
     state.messageTime = 1.5;
+  }
+
+  function placeC4() {
+    if (state.paused || state.gameOver || state.utilityAmmo.c4 <= 0) return;
+    state.utilityAmmo.c4 -= 1;
+    state.activeC4.push({ x: state.posX, y: state.posY, timer: 3 });
+    state.message = 'C4 posé : 3 secondes !';
+    state.messageTime = 2;
   }
 
   function updateGrenades(dt) {
     const remaining = [];
     for (const grenade of state.activeGrenades) {
       grenade.timer -= dt;
+      if (grenade.target && state.enemies.includes(grenade.target)) {
+        grenade.x = grenade.target.x;
+        grenade.y = grenade.target.y;
+      }
       if (grenade.timer <= 0) {
-        explodeAt(grenade.x, grenade.y, { explosion: 2.5, damage: 80 });
+        const damage = grenade.type === 'semtex' ? 120 : 80;
+        const radius = grenade.type === 'semtex' ? 2 : 2.5;
+        explodeAt(grenade.x, grenade.y, { explosion: radius, damage });
         state.trapBoost = 5;
-        state.message = 'Grenade Pulse : pièges activés !';
+        state.message = `Grenade ${grenade.type} explosée !`;
         state.messageTime = 2;
       } else remaining.push(grenade);
     }
     state.activeGrenades = remaining;
+    const zones = [];
+    for (const zone of state.fireZones) {
+      zone.time -= dt;
+      for (const enemy of state.enemies) {
+        if (Math.hypot(enemy.x - zone.x, enemy.y - zone.y) < zone.radius) enemy.hp -= 20 * dt;
+      }
+      if (Math.hypot(state.posX - zone.x, state.posY - zone.y) < zone.radius) {
+        state.health -= 10 * dt;
+        if (state.health <= 0) endGame();
+      }
+      if (zone.time > 0) zones.push(zone);
+    }
+    state.fireZones = zones;
+    const c4Remaining = [];
+    for (const c4 of state.activeC4) {
+      c4.timer -= dt;
+      if (c4.timer <= 0) {
+        explodeAt(c4.x, c4.y, { explosion: 3, damage: 120 });
+        state.message = 'C4 explosé !';
+        state.messageTime = 2;
+      } else c4Remaining.push(c4);
+    }
+    state.activeC4 = c4Remaining;
   }
 
   function triggerEvent() {
@@ -577,7 +701,7 @@
     } else if (event === 'bonus') {
       state.health = Math.min(100, state.health + 25);
       for (const id of Object.keys(WEAPONS)) state.ammoByWeapon[id] = WEAPONS[id].ammo;
-      state.grenades = 2;
+      state.utilityAmmo = { pulse: 2, semtex: 2, molotov: 2, flashbang: 2, c4: 2 };
       state.message = 'Bonus : vie, munitions et grenades !';
     } else {
       state.message = 'Zone hostile : anti-campeur renforcé !';
@@ -640,6 +764,10 @@
 
   function updateEnemies(dt) {
     for (const enemy of state.enemies) {
+      if (enemy.blind > 0) {
+        enemy.blind -= dt;
+        continue;
+      }
       const dx = state.posX - enemy.x;
       const dy = state.posY - enemy.y;
       const distance = Math.hypot(dx, dy);
@@ -771,7 +899,8 @@
         state.monsterTimer = 10;
       }
     }
-    state.shootCooldown = Math.max(0, state.shootCooldown - dt);
+    state.slotCooldown[0] = Math.max(0, state.slotCooldown[0] - dt);
+    state.slotCooldown[1] = Math.max(0, state.slotCooldown[1] - dt);
     state.meleeCooldown = Math.max(0, state.meleeCooldown - dt);
     state.muzzle = Math.max(0, state.muzzle - dt);
     state.recoil = Math.max(0, state.recoil - dt * 0.5);
@@ -779,8 +908,10 @@
     if (state.reloading > 0) {
       state.reloading -= dt;
       if (state.reloading <= 0) {
-        const id = currentWeaponId();
-        state.ammoByWeapon[id] = WEAPONS[id].ammo;
+        for (const slot of [0, 1]) {
+          const id = state.loadout[slot];
+          state.ammoByWeapon[id] = WEAPONS[id].ammo;
+        }
       }
     }
     const previousX = state.posX;
@@ -895,16 +1026,23 @@
     }
     if (state.hotZone) drawMarker(state.hotZone.x, state.hotZone.y, '#ffd34d', 'ZONE', dirX, dirY, planeX, planeY);
     for (const grenade of state.activeGrenades) drawMarker(grenade.x, grenade.y, '#ffd34d', '', dirX, dirY, planeX, planeY);
+    for (const zone of state.fireZones) drawMarker(zone.x, zone.y, '#ff6b2b', 'FEU', dirX, dirY, planeX, planeY);
+    for (const c4 of state.activeC4) drawMarker(c4.x, c4.y, '#ff3b3b', 'C4', dirX, dirY, planeX, planeY);
     const gunY = height - 90 + state.recoil * 120;
-    ctx.fillStyle = '#222';
-    ctx.fillRect(width / 2 - 18, gunY, 36, 100);
-    ctx.fillStyle = '#444';
-    ctx.fillRect(width / 2 - 8, gunY - 45, 16, 55);
+    const gunPositions = state.dualWield ? [width / 2 - 60, width / 2 + 60] : [width / 2];
+    for (const gunX of gunPositions) {
+      ctx.fillStyle = '#222';
+      ctx.fillRect(gunX - 18, gunY, 36, 100);
+      ctx.fillStyle = '#444';
+      ctx.fillRect(gunX - 8, gunY - 45, 16, 55);
+    }
     if (state.muzzle > 0) {
       ctx.fillStyle = '#ffd34d';
-      ctx.beginPath();
-      ctx.arc(width / 2, gunY - 50, 18, 0, Math.PI * 2);
-      ctx.fill();
+      for (const gunX of gunPositions) {
+        ctx.beginPath();
+        ctx.arc(gunX, gunY - 50, 18, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.strokeStyle = '#fff';
     ctx.lineWidth = 2;
@@ -916,6 +1054,12 @@
     ctx.stroke();
     const weapon = currentWeapon();
     const ammo = state.ammoByWeapon[currentWeaponId()];
+    const weaponLabel = state.dualWield
+      ? `Dual : ${WEAPONS[state.loadout[0]].name} + ${WEAPONS[state.loadout[1]].name}`
+      : `${weapon.name} [${state.currentSlot + 1}]`;
+    const ammoLabel = state.dualWield
+      ? `Mun ${state.ammoByWeapon[state.loadout[0]]}/${WEAPONS[state.loadout[0]].ammo} | ${state.ammoByWeapon[state.loadout[1]]}/${WEAPONS[state.loadout[1]].ammo}`
+      : `Mun ${ammo}/${weapon.ammo}`;
     ctx.textAlign = 'left';
     ctx.font = '18px monospace';
     ctx.fillStyle = '#fff';
@@ -924,8 +1068,8 @@
     ctx.fillText(`Jeu ${state.gameMode} · ${state.mode}`, 16, 80);
     ctx.fillText(`Vague ${state.wave}`, 16, 106);
     ctx.fillText(`Vie ${state.health}`, 16, 132);
-    ctx.fillText(`${weapon.name} [${state.currentSlot + 1}]`, 16, 158);
-    ctx.fillText(`Mun ${ammo}/${weapon.ammo} · Grenades ${state.grenades}`, 16, 184);
+    ctx.fillText(weaponLabel, 16, 158);
+    ctx.fillText(`${ammoLabel} · ${state.utility} ${state.utilityAmmo[state.utility]} · C4 ${state.utilityAmmo.c4}`, 16, 184);
     ctx.fillText(`Score ${state.score}`, 16, 210);
     const campPercent = Math.min(100, Math.floor(state.campTime / 12 * 100));
     ctx.textAlign = 'right';
@@ -1003,6 +1147,9 @@
     if (key === '1') cycleLoadout(0);
     if (key === '2') cycleLoadout(1);
     if (key === 'g') throwGrenade();
+    if (key === 'h') cycleUtility();
+    if (key === 'c') placeC4();
+    if (key === 'f') toggleDualWield();
     if (key === 'v') melee();
     if (event.code === 'Space') {
       shoot();
