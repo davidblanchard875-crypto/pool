@@ -4,6 +4,7 @@
   const canvas = document.getElementById('game');
   const ctx = canvas.getContext('2d');
   const FOV = Math.PI / 3;
+  const GAME_MODES = ['elimination', 'survival', 'capture', 'extraction'];
   let map = [];
   let arena = null;
   const state = {
@@ -11,7 +12,6 @@
     posY: 2.5,
     angle: Math.PI / 2,
     health: 100,
-    ammo: 30,
     score: 0,
     wave: 1,
     enemies: [],
@@ -39,11 +39,37 @@
     campCenterY: 2.5,
     campTime: 0,
     campWarned: false,
-    antiCheatLock: false
+    antiCheatLock: false,
+    gameMode: 'elimination',
+    loadout: ['pulse9', 'swift9'],
+    currentSlot: 0,
+    ammoByWeapon: {},
+    grenades: 2,
+    activeGrenades: [],
+    meleeCooldown: 0,
+    kills: 0,
+    roundShots: 0,
+    roundHits: 0,
+    objective: null,
+    hotZone: null,
+    hotZoneTimer: 30,
+    unlocked: ['pulse9', 'swift9']
   };
   let zBuffer = [];
   let audioContext = null;
-  const gamepadState = { moveX: 0, moveY: 0, run: false, shootHeld: false, reloadHeld: false, startHeld: false, modeHeld: false };
+  const gamepadState = {
+    moveX: 0,
+    moveY: 0,
+    run: false,
+    shootHeld: false,
+    reloadHeld: false,
+    startHeld: false,
+    modeHeld: false,
+    grenadeHeld: false,
+    meleeHeld: false,
+    gameModeHeld: false,
+    dpadHeld: false
+  };
 
   function isWallCell(x, y) {
     if (!map.length || y < 0 || y >= map.length || x < 0 || x >= map[0].length) return true;
@@ -110,6 +136,139 @@
     }
   }
 
+  function currentWeaponId() {
+    return state.loadout[state.currentSlot];
+  }
+
+  function currentWeapon() {
+    return WEAPONS[currentWeaponId()];
+  }
+
+  function checkUnlocks() {
+    for (const [id, score] of Object.entries(WEAPON_UNLOCKS)) {
+      if (state.score >= score && !state.unlocked.includes(id)) {
+        state.unlocked.push(id);
+        state.message = `Arme débloquée : ${WEAPONS[id].name}`;
+        state.messageTime = 2;
+      }
+    }
+  }
+
+  function addScore(points) {
+    state.score += points;
+    checkUnlocks();
+  }
+
+  function loadArena(index) {
+    state.arenaIndex = ((index % ArenaSystem.count) + ArenaSystem.count) % ArenaSystem.count;
+    arena = ArenaSystem.generate(state.arenaIndex);
+    map = arena.map;
+    state.posX = arena.playerSpawn.x;
+    state.posY = arena.playerSpawn.y;
+    state.angle = 0;
+    state.health = 100;
+    state.wave = 1;
+    state.enemies = [];
+    state.matchTime = 120;
+    state.mutationTimer = 6;
+    state.monsterTimer = 10;
+    state.eventTimer = 20;
+    state.eventActive = null;
+    state.eventTime = 0;
+    state.trapBoost = 0;
+    state.campCenterX = state.posX;
+    state.campCenterY = state.posY;
+    state.campTime = 0;
+    state.campWarned = false;
+    state.reloading = 0;
+    state.shootCooldown = 0;
+    state.spawnTimer = 0;
+    state.currentSlot = 0;
+    state.ammoByWeapon = {};
+    for (const [id, weapon] of Object.entries(WEAPONS)) state.ammoByWeapon[id] = weapon.ammo;
+    state.grenades = 2;
+    state.activeGrenades = [];
+    state.meleeCooldown = 0;
+    state.kills = 0;
+    state.roundShots = 0;
+    state.roundHits = 0;
+    state.objective = null;
+    if (state.gameMode === 'capture' || state.gameMode === 'extraction') {
+      const spawn = arena.enemySpawns[0] || arena.playerSpawn;
+      state.objective = { x: spawn.x, y: spawn.y, progress: 0 };
+    }
+    state.hotZone = null;
+    state.hotZoneTimer = 30;
+    spawnWave();
+    state.message = `Arène #${state.arenaIndex + 1}/${ArenaSystem.count}`;
+    state.messageTime = 2;
+  }
+
+  function nextArena() {
+    const accuracy = state.roundShots ? state.roundHits / state.roundShots : 0;
+    const bonus = 200 + Math.floor(state.matchTime) * 2 + Math.floor(accuracy * 200) + state.kills * 50;
+    addScore(bonus);
+    loadArena(state.arenaIndex + 1);
+    state.message = `Round terminé : +${bonus} points`;
+    state.messageTime = 3;
+  }
+
+  function resetGame() {
+    state.score = 0;
+    state.gameOver = false;
+    state.paused = false;
+    state.antiCheatLock = false;
+    state.gameMode = 'elimination';
+    state.mode = 'classique';
+    state.loadout = ['pulse9', 'swift9'];
+    state.currentSlot = 0;
+    state.unlocked = ['pulse9', 'swift9'];
+    AntiCheat.reset();
+    loadArena(0);
+  }
+
+  function spawnEnemy() {
+    if (!arena || !arena.enemySpawns.length) return;
+    const spawn = arena.enemySpawns[Math.floor(Math.random() * arena.enemySpawns.length)];
+    let type = 'soldier';
+    if (state.mode === 'mutation') type = 'monster';
+    else {
+      const roll = Math.random();
+      if (roll < 0.2) type = 'rusher';
+      else if (roll < 0.35) type = 'tank';
+      else if (roll < 0.5) type = 'sniper';
+    }
+    const stats = {
+      soldier: { hp: 100, speed: null, damage: 10 },
+      monster: { hp: 150, speed: 1.2, damage: 15 },
+      rusher: { hp: 60, speed: 1.5, damage: 8 },
+      tank: { hp: 200, speed: 0.5, damage: 20 },
+      sniper: { hp: 80, speed: 0.4, damage: 25 }
+    }[type];
+    state.enemies.push({ x: spawn.x, y: spawn.y, hp: stats.hp, cooldown: 0, type, speed: stats.speed, damage: stats.damage });
+  }
+
+  function spawnWave() {
+    if (!arena) return;
+    const count = state.mode === 'mutation'
+      ? Math.min(1 + state.wave, arena.enemySpawns.length)
+      : Math.min(2 + state.wave, arena.enemySpawns.length);
+    for (let i = 0; i < count; i += 1) spawnEnemy();
+    state.spawnTimer = 0;
+  }
+
+  function endGame() {
+    state.health = 0;
+    state.gameOver = true;
+    state.paused = true;
+    document.exitPointerLock();
+  }
+
+  function tryMove(dx, dy) {
+    if (canMove(state.posX + dx, state.posY)) state.posX += dx;
+    if (canMove(state.posX, state.posY + dy)) state.posY += dy;
+  }
+
   function toggleMode() {
     state.mode = state.mode === 'mutation' ? 'classique' : 'mutation';
     loadArena(state.arenaIndex);
@@ -139,81 +298,28 @@
     state.messageTime = 2;
   }
 
-  function loadArena(index) {
-    state.arenaIndex = ((index % ArenaSystem.count) + ArenaSystem.count) % ArenaSystem.count;
-    arena = ArenaSystem.generate(state.arenaIndex);
-    map = arena.map;
-    state.posX = arena.playerSpawn.x;
-    state.posY = arena.playerSpawn.y;
-    state.angle = 0;
-    state.health = 100;
-    state.ammo = 30;
-    state.wave = 1;
-    state.enemies = [];
-    state.matchTime = 120;
-    state.mutationTimer = 6;
-    state.monsterTimer = 10;
-    state.eventTimer = 20;
-    state.eventActive = null;
-    state.eventTime = 0;
-    state.trapBoost = 0;
-    state.campCenterX = state.posX;
-    state.campCenterY = state.posY;
-    state.campTime = 0;
-    state.campWarned = false;
-    state.reloading = 0;
-    state.shootCooldown = 0;
-    state.spawnTimer = 0;
-    spawnWave();
-    state.message = `Arène #${state.arenaIndex + 1}/${ArenaSystem.count}`;
+  function cycleGameMode() {
+    const index = GAME_MODES.indexOf(state.gameMode);
+    state.gameMode = GAME_MODES[(index + 1) % GAME_MODES.length];
+    loadArena(state.arenaIndex);
+    state.message = `Mode de jeu : ${state.gameMode}`;
     state.messageTime = 2;
   }
 
-  function nextArena() {
-    loadArena(state.arenaIndex + 1);
+  function cycleLoadout(slot) {
+    const available = LOADOUT_ORDER.filter(id => state.unlocked.includes(id));
+    const current = state.loadout[slot];
+    const index = available.indexOf(current);
+    state.loadout[slot] = available[(index + 1) % available.length];
+    state.currentSlot = slot;
+    state.message = `Slot ${slot + 1} : ${WEAPONS[state.loadout[slot]].name}`;
+    state.messageTime = 2;
   }
 
-  function resetGame() {
-    state.score = 0;
-    state.gameOver = false;
-    state.paused = false;
-    state.antiCheatLock = false;
-    AntiCheat.reset();
-    loadArena(0);
-  }
-
-  function spawnEnemy() {
-    if (!arena || !arena.enemySpawns.length) return;
-    const spawn = arena.enemySpawns[Math.floor(Math.random() * arena.enemySpawns.length)];
-    const monster = state.mode === 'mutation';
-    state.enemies.push({
-      x: spawn.x,
-      y: spawn.y,
-      hp: monster ? 150 : 100,
-      cooldown: 0,
-      type: monster ? 'monster' : 'soldier',
-      speed: monster ? 1.2 : null,
-      damage: monster ? 15 : 10
-    });
-  }
-
-  function spawnWave() {
-    if (!arena) return;
-    const count = state.mode === 'mutation' ? Math.min(1 + state.wave, arena.enemySpawns.length) : Math.min(2 + state.wave, arena.enemySpawns.length);
-    for (let i = 0; i < count; i += 1) spawnEnemy();
-    state.spawnTimer = 0;
-  }
-
-  function endGame() {
-    state.health = 0;
-    state.gameOver = true;
-    state.paused = true;
-    document.exitPointerLock();
-  }
-
-  function tryMove(dx, dy) {
-    if (canMove(state.posX + dx, state.posY)) state.posX += dx;
-    if (canMove(state.posX, state.posY + dy)) state.posY += dy;
+  function switchSlot() {
+    state.currentSlot = state.currentSlot === 0 ? 1 : 0;
+    state.message = `Arme active : ${currentWeapon().name}`;
+    state.messageTime = 1.5;
   }
 
   function updateGamepad(dt) {
@@ -227,6 +333,10 @@
       gamepadState.reloadHeld = false;
       gamepadState.startHeld = false;
       gamepadState.modeHeld = false;
+      gamepadState.grenadeHeld = false;
+      gamepadState.meleeHeld = false;
+      gamepadState.gameModeHeld = false;
+      gamepadState.dpadHeld = false;
       return;
     }
     if (!AntiCheat.validateGamepad(pad)) {
@@ -268,6 +378,18 @@
     const modePressed = Boolean(pad.buttons[3] && pad.buttons[3].pressed);
     if (modePressed && !gamepadState.modeHeld) toggleMode();
     gamepadState.modeHeld = modePressed;
+    const grenadePressed = Boolean(pad.buttons[2] && pad.buttons[2].pressed);
+    if (grenadePressed && !gamepadState.grenadeHeld) throwGrenade();
+    gamepadState.grenadeHeld = grenadePressed;
+    const meleePressed = Boolean(pad.buttons[4] && pad.buttons[4].pressed);
+    if (meleePressed && !gamepadState.meleeHeld) melee();
+    gamepadState.meleeHeld = meleePressed;
+    const gameModePressed = Boolean(pad.buttons[8] && pad.buttons[8].pressed);
+    if (gameModePressed && !gamepadState.gameModeHeld) cycleGameMode();
+    gamepadState.gameModeHeld = gameModePressed;
+    const dpadPressed = Boolean((pad.buttons[14] && pad.buttons[14].pressed) || (pad.buttons[15] && pad.buttons[15].pressed));
+    if (dpadPressed && !gamepadState.dpadHeld) switchSlot();
+    gamepadState.dpadHeld = dpadPressed;
   }
 
   function updatePlayer(dt) {
@@ -284,51 +406,161 @@
   }
 
   function startReload() {
-    if (state.reloading <= 0 && state.ammo < 30 && !state.gameOver) {
+    const id = currentWeaponId();
+    const weapon = WEAPONS[id];
+    if (state.reloading <= 0 && state.ammoByWeapon[id] < weapon.ammo && !state.gameOver) {
       state.reloading = 1.5;
       playTone(300, 0.08, 'triangle');
     }
   }
 
-  function shoot() {
-    if (state.paused || state.gameOver || state.reloading > 0 || state.shootCooldown > 0) return;
-    if (state.ammo <= 0) {
-      startReload();
-      return;
-    }
-    state.ammo -= 1;
-    state.shootCooldown = 0.12;
-    state.muzzle = 0.06;
-    state.recoil = 0.08;
-    playTone(140, 0.06, 'square');
+  function removeEnemy(enemy) {
+    state.enemies = state.enemies.filter(item => item !== enemy);
+    state.kills += 1;
+    addScore(100);
+  }
+
+  function fireSingle(weapon, offset) {
+    const angle = state.angle + offset;
+    const dirX = Math.cos(angle);
+    const dirY = Math.sin(angle);
     let target = null;
     let targetDistance = Infinity;
-    let targetPerfectAim = false;
+    let perfect = false;
     for (const enemy of state.enemies) {
       const dx = enemy.x - state.posX;
       const dy = enemy.y - state.posY;
       const distance = Math.hypot(dx, dy);
-      const difference = Math.abs(normalizeAngle(Math.atan2(dy, dx) - state.angle));
+      if (distance > weapon.range) continue;
+      const difference = Math.abs(normalizeAngle(Math.atan2(dy, dx) - angle));
       if (difference < Math.atan2(0.45, distance) + 0.02 && distance < targetDistance) {
         const wall = castRay(dx / distance, dy / distance);
         if (wall.distance > distance) {
           target = enemy;
           targetDistance = distance;
-          targetPerfectAim = difference < 0.005;
+          perfect = difference < 0.005;
         }
       }
     }
+    if (target && !weapon.explosion) {
+      let damage = weapon.damage;
+      if (weapon.critical && perfect) damage = weapon.critical;
+      target.hp -= damage;
+      if (weapon.knockback) {
+        const dx = target.x - state.posX;
+        const dy = target.y - state.posY;
+        const distance = Math.hypot(dx, dy) || 1;
+        const nextX = target.x + dx / distance * weapon.knockback;
+        const nextY = target.y + dy / distance * weapon.knockback;
+        if (canMove(nextX, target.y)) target.x = nextX;
+        if (canMove(target.x, nextY)) target.y = nextY;
+      }
+      if (target.hp <= 0) removeEnemy(target);
+    }
+    if (target) return { hit: true, perfect, x: target.x, y: target.y };
+    return { hit: false, perfect: false, x: state.posX + dirX * 5, y: state.posY + dirY * 5 };
+  }
+
+  function explodeAt(x, y, weapon) {
+    const remaining = [];
+    for (const enemy of state.enemies) {
+      const distance = Math.hypot(enemy.x - x, enemy.y - y);
+      if (distance <= weapon.explosion) enemy.hp -= weapon.damage * (1 - distance / weapon.explosion * 0.5);
+      if (enemy.hp > 0) remaining.push(enemy);
+      else {
+        state.kills += 1;
+        addScore(100);
+      }
+    }
+    state.enemies = remaining;
+    const playerDistance = Math.hypot(state.posX - x, state.posY - y);
+    if (playerDistance < weapon.explosion) state.health -= 30 * (1 - playerDistance / weapon.explosion);
+    playTone(80, 0.2, 'sawtooth');
+    if (state.health <= 0) endGame();
+  }
+
+  function shoot() {
+    if (state.paused || state.gameOver || state.reloading > 0 || state.shootCooldown > 0) return;
+    const id = currentWeaponId();
+    const weapon = WEAPONS[id];
+    if (state.ammoByWeapon[id] <= 0) {
+      startReload();
+      return;
+    }
+    state.shootCooldown = weapon.rate;
+    state.muzzle = 0.06;
+    state.recoil = 0.08;
+    playTone(140, 0.06, 'square');
+    let anyHit = false;
+    let perfect = false;
+    const pellets = weapon.pellets || 1;
+    for (let i = 0; i < pellets; i += 1) {
+      if (state.ammoByWeapon[id] <= 0) break;
+      state.ammoByWeapon[id] -= 1;
+      const result = fireSingle(weapon, (Math.random() - 0.5) * weapon.spread);
+      if (result.hit) anyHit = true;
+      if (result.perfect) perfect = true;
+      if (weapon.explosion) explodeAt(result.x, result.y, weapon);
+    }
+    state.roundShots += 1;
+    if (anyHit) state.roundHits += 1;
+    AntiCheat.registerShot(anyHit, perfect);
+  }
+
+  function melee() {
+    if (state.paused || state.gameOver || state.meleeCooldown > 0) return;
+    state.meleeCooldown = 0.5;
+    playTone(200, 0.05, 'triangle');
+    let target = null;
+    let bestDistance = Infinity;
+    for (const enemy of state.enemies) {
+      const dx = enemy.x - state.posX;
+      const dy = enemy.y - state.posY;
+      const distance = Math.hypot(dx, dy);
+      const difference = Math.abs(normalizeAngle(Math.atan2(dy, dx) - state.angle));
+      if (distance < 1.2 && difference < 0.6 && distance < bestDistance) {
+        target = enemy;
+        bestDistance = distance;
+      }
+    }
     if (target) {
-      target.hp -= 34;
-      playTone(650, 0.05, 'triangle');
+      target.hp -= 50;
       if (target.hp <= 0) {
-        state.enemies = state.enemies.filter(enemy => enemy !== target);
-        state.score += 100;
-        state.message = 'Ennemi éliminé !';
+        removeEnemy(target);
+        const id = currentWeaponId();
+        state.ammoByWeapon[id] = Math.min(WEAPONS[id].ammo, state.ammoByWeapon[id] + 5);
+        state.message = 'Couteau : +5 munitions';
         state.messageTime = 1.5;
       }
     }
-    AntiCheat.registerShot(Boolean(target), targetPerfectAim);
+  }
+
+  function throwGrenade() {
+    if (state.paused || state.gameOver || state.grenades <= 0) return;
+    state.grenades -= 1;
+    let x = state.posX + Math.cos(state.angle) * 3;
+    let y = state.posY + Math.sin(state.angle) * 3;
+    if (!canMove(x, y)) {
+      x = state.posX + Math.cos(state.angle);
+      y = state.posY + Math.sin(state.angle);
+    }
+    state.activeGrenades.push({ x, y, timer: 1.5 });
+    state.message = 'Grenade Pulse lancée !';
+    state.messageTime = 1.5;
+  }
+
+  function updateGrenades(dt) {
+    const remaining = [];
+    for (const grenade of state.activeGrenades) {
+      grenade.timer -= dt;
+      if (grenade.timer <= 0) {
+        explodeAt(grenade.x, grenade.y, { explosion: 2.5, damage: 80 });
+        state.trapBoost = 5;
+        state.message = 'Grenade Pulse : pièges activés !';
+        state.messageTime = 2;
+      } else remaining.push(grenade);
+    }
+    state.activeGrenades = remaining;
   }
 
   function triggerEvent() {
@@ -344,8 +576,9 @@
       state.message = 'Ennemis bonus !';
     } else if (event === 'bonus') {
       state.health = Math.min(100, state.health + 25);
-      state.ammo = 30;
-      state.message = 'Bonus : vie et munitions !';
+      for (const id of Object.keys(WEAPONS)) state.ammoByWeapon[id] = WEAPONS[id].ammo;
+      state.grenades = 2;
+      state.message = 'Bonus : vie, munitions et grenades !';
     } else {
       state.message = 'Zone hostile : anti-campeur renforcé !';
     }
@@ -367,7 +600,8 @@
     }
     state.enemies = state.enemies.filter(enemy => {
       if (enemy.hp <= 0) {
-        state.score += 100;
+        state.kills += 1;
+        addScore(100);
         return false;
       }
       return true;
@@ -410,6 +644,24 @@
       const dy = state.posY - enemy.y;
       const distance = Math.hypot(dx, dy);
       enemy.cooldown -= dt;
+      if (enemy.type === 'sniper') {
+        if (distance > 3 && distance < 10) {
+          const wall = castRay(dx / distance, dy / distance);
+          if (wall.distance > distance && enemy.cooldown <= 0) {
+            state.health -= enemy.damage;
+            enemy.cooldown = 2;
+            playTone(500, 0.08, 'square');
+            state.message = 'Sniper touche !';
+            state.messageTime = 1;
+            if (state.health <= 0) endGame();
+          }
+        } else if (distance >= 10) {
+          const speed = enemy.speed * dt;
+          if (canMove(enemy.x + dx / distance * speed, enemy.y)) enemy.x += dx / distance * speed;
+          if (canMove(enemy.x, enemy.y + dy / distance * speed)) enemy.y += dy / distance * speed;
+        }
+        continue;
+      }
       if (distance > 0.55) {
         const speed = (enemy.speed || 0.7 + state.wave * 0.08) * dt;
         const moveX = dx / distance * speed;
@@ -418,11 +670,63 @@
         if (canMove(enemy.x, enemy.y + moveY)) enemy.y += moveY;
       }
       if (distance < 0.75 && enemy.cooldown <= 0) {
-        state.health -= enemy.damage || 10;
+        state.health -= enemy.damage;
         enemy.cooldown = 1;
         playTone(90, 0.12, 'sawtooth');
         if (state.health <= 0) endGame();
       }
+    }
+  }
+
+  function updateObjective(dt) {
+    if (!state.objective) return false;
+    const distance = Math.hypot(state.posX - state.objective.x, state.posY - state.objective.y);
+    if (state.gameMode === 'capture') {
+      if (distance < 1.5) state.objective.progress += dt * 20;
+      else state.objective.progress = Math.max(0, state.objective.progress - dt * 5);
+      if (state.objective.progress >= 100) {
+        addScore(200);
+        nextArena();
+        return true;
+      }
+    } else if (state.gameMode === 'extraction') {
+      if (state.kills < 5) return false;
+      if (distance < 1.5) state.objective.progress += dt * 50;
+      else state.objective.progress = Math.max(0, state.objective.progress - dt * 10);
+      if (state.objective.progress >= 100) {
+        addScore(200);
+        nextArena();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function updateHotZone(dt) {
+    if (!state.hotZone) {
+      state.hotZoneTimer -= dt;
+      if (state.hotZoneTimer <= 0) {
+        const spawn = arena.enemySpawns[Math.floor(Math.random() * arena.enemySpawns.length)];
+        state.hotZone = { x: spawn.x, y: spawn.y, time: 15, tick: 0 };
+        state.message = 'Zone chaude !';
+        state.messageTime = 2;
+      }
+      return;
+    }
+    state.hotZone.time -= dt;
+    const distance = Math.hypot(state.posX - state.hotZone.x, state.posY - state.hotZone.y);
+    if (distance < 1.5) {
+      state.hotZone.tick += dt;
+      if (state.hotZone.tick >= 1) {
+        addScore(10);
+        state.hotZone.tick = 0;
+      }
+    }
+    if (state.hotZone.time <= 0) {
+      state.hotZone = null;
+      state.hotZoneTimer = 30;
+      state.message = 'Zone chaude terminée';
+      state.messageTime = 2;
     }
   }
 
@@ -468,12 +772,16 @@
       }
     }
     state.shootCooldown = Math.max(0, state.shootCooldown - dt);
+    state.meleeCooldown = Math.max(0, state.meleeCooldown - dt);
     state.muzzle = Math.max(0, state.muzzle - dt);
     state.recoil = Math.max(0, state.recoil - dt * 0.5);
     state.messageTime = Math.max(0, state.messageTime - dt);
     if (state.reloading > 0) {
       state.reloading -= dt;
-      if (state.reloading <= 0) state.ammo = 30;
+      if (state.reloading <= 0) {
+        const id = currentWeaponId();
+        state.ammoByWeapon[id] = WEAPONS[id].ammo;
+      }
     }
     const previousX = state.posX;
     const previousY = state.posY;
@@ -485,10 +793,13 @@
     updateEnemies(dt);
     updateTraps(dt);
     updateAntiCamp(dt);
+    updateGrenades(dt);
+    updateHotZone(dt);
+    if (updateObjective(dt)) return;
     if (state.enemies.length === 0) {
       state.spawnTimer += dt;
       if (state.spawnTimer > 2) {
-        if (state.wave >= 3) nextArena();
+        if (state.gameMode === 'elimination' && state.wave >= 3) nextArena();
         else {
           state.wave += 1;
           spawnWave();
@@ -507,19 +818,45 @@
     const transformY = inverseDeterminant * (-planeY * spriteX + planeX * spriteY);
     if (transformY <= 0.1) return;
     const screenX = canvas.width / 2 * (1 + transformX / transformY);
-    const size = Math.abs(canvas.height / transformY) * (enemy.type === 'monster' ? 0.8 : 0.65);
+    const sizeFactor = enemy.type === 'monster' ? 0.8 : enemy.type === 'tank' ? 0.85 : enemy.type === 'rusher' ? 0.55 : enemy.type === 'sniper' ? 0.6 : 0.65;
+    const size = Math.abs(canvas.height / transformY) * sizeFactor;
     if (screenX < -size || screenX > canvas.width + size) return;
     const column = Math.max(0, Math.min(canvas.width - 1, Math.floor(screenX)));
     if (transformY > zBuffer[column]) return;
     const top = canvas.height / 2 - size / 2;
-    ctx.fillStyle = enemy.type === 'monster' ? '#7a2bd4' : '#b52b2b';
+    const color = enemy.type === 'monster' ? '#7a2bd4' : enemy.type === 'tank' ? '#7a1f1f' : enemy.type === 'rusher' ? '#d97a2b' : enemy.type === 'sniper' ? '#2b7ad9' : '#b52b2b';
+    const headColor = enemy.type === 'monster' ? '#b26bff' : enemy.type === 'tank' ? '#b52b2b' : enemy.type === 'rusher' ? '#ffb36b' : enemy.type === 'sniper' ? '#6bb6ff' : '#e05a4a';
+    ctx.fillStyle = color;
     ctx.fillRect(screenX - size * 0.22, top + size * 0.25, size * 0.44, size * 0.65);
-    ctx.fillStyle = enemy.type === 'monster' ? '#b26bff' : '#e05a4a';
+    ctx.fillStyle = headColor;
     ctx.fillRect(screenX - size * 0.16, top, size * 0.32, size * 0.28);
     ctx.fillStyle = '#111';
     ctx.fillRect(screenX - size * 0.12, top + size * 0.08, size * 0.24, size * 0.06);
     ctx.fillStyle = '#fff';
     ctx.fillRect(screenX - size * 0.22, top - size * 0.08, size * 0.44 * Math.max(0, enemy.hp / 100), 4);
+  }
+
+  function drawMarker(x, y, color, label, dirX, dirY, planeX, planeY) {
+    const spriteX = x - state.posX;
+    const spriteY = y - state.posY;
+    const inverseDeterminant = 1 / (planeX * dirY - dirX * planeY);
+    const transformX = inverseDeterminant * (dirY * spriteX - dirX * spriteY);
+    const transformY = inverseDeterminant * (-planeY * spriteX + planeX * spriteY);
+    if (transformY <= 0.1) return;
+    const screenX = canvas.width / 2 * (1 + transformX / transformY);
+    const size = Math.abs(canvas.height / transformY) * 0.18;
+    const column = Math.max(0, Math.min(canvas.width - 1, Math.floor(screenX)));
+    if (transformY > zBuffer[column]) return;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(screenX, canvas.height / 2, size, 0, Math.PI * 2);
+    ctx.fill();
+    if (label) {
+      ctx.fillStyle = '#fff';
+      ctx.font = '14px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(label, screenX, canvas.height / 2 - size - 8);
+    }
   }
 
   function render() {
@@ -552,6 +889,12 @@
       return Math.hypot(b.x - state.posX, b.y - state.posY) - Math.hypot(a.x - state.posX, a.y - state.posY);
     });
     for (const enemy of enemies) drawEnemy(enemy, dirX, dirY, planeX, planeY);
+    if (state.objective) {
+      const label = state.gameMode === 'capture' ? `CAP ${Math.floor(state.objective.progress)}%` : 'EXT';
+      drawMarker(state.objective.x, state.objective.y, '#4dff88', label, dirX, dirY, planeX, planeY);
+    }
+    if (state.hotZone) drawMarker(state.hotZone.x, state.hotZone.y, '#ffd34d', 'ZONE', dirX, dirY, planeX, planeY);
+    for (const grenade of state.activeGrenades) drawMarker(grenade.x, grenade.y, '#ffd34d', '', dirX, dirY, planeX, planeY);
     const gunY = height - 90 + state.recoil * 120;
     ctx.fillStyle = '#222';
     ctx.fillRect(width / 2 - 18, gunY, 36, 100);
@@ -571,24 +914,27 @@
     ctx.moveTo(width / 2, height / 2 - 10);
     ctx.lineTo(width / 2, height / 2 + 10);
     ctx.stroke();
+    const weapon = currentWeapon();
+    const ammo = state.ammoByWeapon[currentWeaponId()];
     ctx.textAlign = 'left';
     ctx.font = '18px monospace';
     ctx.fillStyle = '#fff';
     ctx.fillText(`Arène ${state.arenaIndex + 1}/${ArenaSystem.count}`, 16, 28);
     ctx.fillText(`Temps ${Math.ceil(state.matchTime)}s`, 16, 54);
-    ctx.fillText(`Vague ${state.wave}/3`, 16, 80);
-    ctx.fillText(`Vie ${state.health}`, 16, 106);
-    ctx.fillText(`Mun ${state.ammo}/30`, 16, 132);
-    ctx.fillText(`Score ${state.score}`, 16, 158);
+    ctx.fillText(`Jeu ${state.gameMode} · ${state.mode}`, 16, 80);
+    ctx.fillText(`Vague ${state.wave}`, 16, 106);
+    ctx.fillText(`Vie ${state.health}`, 16, 132);
+    ctx.fillText(`${weapon.name} [${state.currentSlot + 1}]`, 16, 158);
+    ctx.fillText(`Mun ${ammo}/${weapon.ammo} · Grenades ${state.grenades}`, 16, 184);
+    ctx.fillText(`Score ${state.score}`, 16, 210);
     const campPercent = Math.min(100, Math.floor(state.campTime / 12 * 100));
     ctx.textAlign = 'right';
-    ctx.fillText(`Anti-campeur ${campPercent}%`, width - 16, 28);
-    if (state.eventActive) ctx.fillText(`Événement ${state.eventActive} ${Math.ceil(state.eventTime)}s`, width - 16, 54);
-    ctx.fillText(`Mode ${state.mode}`, width - 16, 80);
-    ctx.fillText(`Anti-triche ${AntiCheat.getSuspicion()}%`, width - 16, 106);
+    ctx.fillText(`Anti-triche ${AntiCheat.getSuspicion()}%`, width - 16, 28);
+    ctx.fillText(`Anti-campeur ${campPercent}%`, width - 16, 54);
+    if (state.eventActive) ctx.fillText(`Événement ${state.eventActive} ${Math.ceil(state.eventTime)}s`, width - 16, 80);
     if (state.reloading > 0) {
       ctx.textAlign = 'left';
-      ctx.fillText('RECHARGEMENT...', 16, 184);
+      ctx.fillText('RECHARGEMENT...', 16, 236);
     }
     if (state.messageTime > 0) {
       ctx.textAlign = 'center';
@@ -649,6 +995,15 @@
     state.keys[key] = true;
     if (key === 'r') startReload();
     if (key === 'm') toggleMode();
+    if (key === 'tab') {
+      cycleGameMode();
+      event.preventDefault();
+    }
+    if (key === 'q') switchSlot();
+    if (key === '1') cycleLoadout(0);
+    if (key === '2') cycleLoadout(1);
+    if (key === 'g') throwGrenade();
+    if (key === 'v') melee();
     if (event.code === 'Space') {
       shoot();
       event.preventDefault();
@@ -672,8 +1027,7 @@
   }
 
   resize();
-  AntiCheat.reset();
-  loadArena(0);
+  resetGame();
   state.paused = true;
   requestAnimationFrame(frame);
 })();
