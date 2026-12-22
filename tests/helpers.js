@@ -64,10 +64,10 @@ function expose(source, names) {
 
 function createGame() {
   const { context, listeners } = createBrowser('game');
-  for (const file of ['anticheat.js', 'arenas.js', 'weapons.js', 'ai.js']) runScript(context, file);
+  for (const file of ['anticheat.js', 'arenas.js', 'weapons.js', 'ai.js', 'game-ai.js']) runScript(context, file);
   const source = expose(
     fs.readFileSync(path.join(root, 'game.js'), 'utf8'),
-    'state, resetGame, maxHealth, spawnBoss, useAbility, explodeAt, updateTraps, updateLoot, update, updateGrenades, updateEnemies, fireSingle, updateGamepad, updateDebris, render, setQuality, cycleQuality, updateQuality, resize, isLowQuality, nextArena, updateAbility, getPlayerObservation, getAllyOutcome, getZBuffer: () => zBuffer, getArena: () => arena'
+    'state, resetGame, maxHealth, spawnBoss, useAbility, explodeAt, updateTraps, updateLoot, update, updateGrenades, updateEnemies, fireSingle, updateGamepad, updateDebris, render, setQuality, cycleQuality, updateQuality, resize, isLowQuality, nextArena, updateAbility, moveEnemyToward, spawnEnemy, getPlayerObservation, getAllyOutcome, getZBuffer: () => zBuffer, getArena: () => arena'
   );
   vm.runInContext(source, context, { filename: 'game.js' });
   return { api: context.__test, listeners, context };

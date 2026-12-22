@@ -70,6 +70,59 @@ test('l’IA adapte le rôle du coéquipier pendant le round', () => {
   assert.equal(state.ally.role, 'healer');
 });
 
+test('les ennemis utilisent A* et invalident leur chemin après mutation', () => {
+  const game = createGame();
+  const { state } = game.api;
+  const arena = game.api.getArena();
+  const enemy = { x: state.posX, y: state.posY, path: [], pathVersion: -1, pathGoal: '', pathTimer: 0 };
+  const target = arena.enemySpawns[0];
+  game.api.moveEnemyToward(enemy, target.x, target.y, 0.1, 0.016);
+  assert.equal(enemy.pathVersion, state.mapVersion);
+  const previousVersion = state.mapVersion;
+  state.mapVersion += 1;
+  game.api.moveEnemyToward(enemy, target.x, target.y, 0.1, 0.016);
+  assert.equal(enemy.pathVersion, state.mapVersion);
+  assert.notEqual(enemy.pathVersion, previousVersion);
+});
+
+test('le boss adapte sa phase pendant le combat', () => {
+  const { api } = createGame();
+  const { state } = api;
+  state.health = 20;
+  state.enemies = [{
+    x: state.posX + 5,
+    y: state.posY,
+    hp: 600,
+    maxHp: 600,
+    cooldown: 99,
+    type: 'boss',
+    speed: 0.5,
+    damage: 30,
+    ai: { phase: 1, timer: 0, attack: 'slam' },
+    path: [],
+    pathVersion: -1,
+    pathGoal: '',
+    pathTimer: 0
+  }];
+  api.updateEnemies(0.016);
+  assert.equal(state.enemies[0].ai.phase, 3);
+  assert.match(state.message, /Boss phase 3/);
+});
+
+test('l’historique et les missions IA sont mis à jour', () => {
+  const { api } = createGame();
+  const { state } = api;
+  state.characterSelect = false;
+  state.paused = false;
+  state.enemies = [];
+  state.playerHistory = [];
+  state.playerHistoryTimer = 0;
+  state.narrativeTimer = 0;
+  api.update(0.016);
+  assert.equal(state.playerHistory.length, 1);
+  assert.match(state.message, /Mission IA/);
+});
+
 test('les arènes contiennent des blocs destructibles', () => {
   const { api } = createGame();
   assert.ok(api.getArena().map.some(row => row.includes('D')));
@@ -79,8 +132,10 @@ test('POOL détruit les blocs D et crée des effets', () => {
   const { api } = createGame();
   const arena = prepareOperator(api);
   arena.map[1][3] = 'D';
+  const mapVersion = api.state.mapVersion;
   api.useAbility();
   assert.equal(arena.map[1][3], '.');
+  assert.ok(api.state.mapVersion > mapVersion);
   assert.ok(api.state.debris.length >= 14);
   assert.ok(api.state.demolitionFlash > 0);
   assert.match(api.state.message, /Opérateur POOL/);

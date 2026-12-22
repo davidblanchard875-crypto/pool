@@ -114,7 +114,17 @@
     quality: 'auto',
     lowQuality: false,
     frameAverage: 0,
-    qualityTimer: 0
+    qualityTimer: 0,
+    director: null,
+    enemySquad: null,
+    enemyLearner: null,
+    playerHistory: [],
+    playerHistoryTimer: 0,
+    aiTime: 0,
+    utilityTimer: 0,
+    directorTimer: 10,
+    narrativeTimer: 25,
+    mapVersion: 0
   };
   let zBuffer = [];
   let audioContext = null;
@@ -149,6 +159,44 @@
       !isWallCell(Math.floor(x + radius), Math.floor(y - radius)) &&
       !isWallCell(Math.floor(x - radius), Math.floor(y + radius)) &&
       !isWallCell(Math.floor(x + radius), Math.floor(y + radius));
+  }
+
+  function moveEnemyToward(enemy, targetX, targetY, speed, dt) {
+    const start = { x: Math.floor(enemy.x), y: Math.floor(enemy.y) };
+    const goal = { x: Math.floor(targetX), y: Math.floor(targetY) };
+    const goalKey = `${goal.x},${goal.y}`;
+    enemy.pathTimer -= dt;
+    if (!enemy.path || enemy.pathVersion !== state.mapVersion || enemy.pathGoal !== goalKey || enemy.pathTimer <= 0) {
+      enemy.path = GameAI.findPath(map, start, goal);
+      enemy.pathVersion = state.mapVersion;
+      enemy.pathGoal = goalKey;
+      enemy.pathTimer = (isLowQuality() ? 1.5 : 0.75) + Math.random() * 0.5;
+    }
+    let next = enemy.path[0];
+    if (next && Math.hypot(next.x + 0.5 - enemy.x, next.y + 0.5 - enemy.y) < 0.15) {
+      enemy.path.shift();
+      next = enemy.path[0];
+    }
+    if (next) {
+      const dx = next.x + 0.5 - enemy.x;
+      const dy = next.y + 0.5 - enemy.y;
+      const distance = Math.hypot(dx, dy) || 1;
+      const step = Math.min(speed, distance);
+      const moveX = dx / distance * step;
+      const moveY = dy / distance * step;
+      if (canMove(enemy.x + moveX, enemy.y)) enemy.x += moveX;
+      if (canMove(enemy.x, enemy.y + moveY)) enemy.y += moveY;
+      return;
+    }
+    const dx = targetX - enemy.x;
+    const dy = targetY - enemy.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance <= 0.001) return;
+    const step = Math.min(speed, distance);
+    const moveX = dx / distance * step;
+    const moveY = dy / distance * step;
+    if (canMove(enemy.x + moveX, enemy.y)) enemy.x += moveX;
+    if (canMove(enemy.x, enemy.y + moveY)) enemy.y += moveY;
   }
 
   function spawnDebris(x, y, count = isLowQuality() ? 6 : 14) {
@@ -201,6 +249,7 @@
       if (cell === '#') break;
       if (cell !== 'D') continue;
       map[y][x] = '.';
+      state.mapVersion += 1;
       spawnDebris(x + 0.5, y + 0.5);
       destroyed += 1;
     }
@@ -307,6 +356,16 @@
     state.arenaIndex = ((index % ArenaSystem.count) + ArenaSystem.count) % ArenaSystem.count;
     arena = ArenaSystem.generate(state.arenaIndex);
     map = arena.map;
+    if (!state.director) state.director = GameAI.createDirector();
+    if (!state.enemySquad) state.enemySquad = GameAI.createSquad();
+    if (!state.enemyLearner) state.enemyLearner = GameAI.createLearner();
+    state.mapVersion += 1;
+    state.playerHistory = [];
+    state.playerHistoryTimer = 0;
+    state.aiTime = 0;
+    state.utilityTimer = 0;
+    state.directorTimer = 10;
+    state.narrativeTimer = 25;
     state.posX = arena.playerSpawn.x;
     state.posY = arena.playerSpawn.y;
     state.angle = 0;
@@ -390,12 +449,23 @@
       const evolution = EvolutionaryAI.evolve(state.allyAI, getAllyOutcome());
       if (evolution) evolutionLabel = ` · IA G${evolution.generation} ${evolution.role}`;
     }
+    const aiObservation = { ...getPlayerObservation(), kills: state.kills };
+    if (state.director) GameAI.updateDirector(state.director, aiObservation);
+    if (state.enemyLearner) {
+      const reward = GameAI.clamp((aiObservation.health - 0.5) * 2 + Math.min(state.kills, 10) * 0.05 - aiObservation.camping * 0.2, -1, 1);
+      GameAI.learn(state.enemyLearner, reward);
+    }
+    let squadLabel = '';
+    if (state.enemySquad) {
+      const squadEvolution = GameAI.evolveSquad(state.enemySquad, aiObservation);
+      if (squadEvolution) squadLabel = ` · Escouade G${squadEvolution.generation}`;
+    }
     addScore(bonus);
     loadArena(state.arenaIndex + 1);
     if (evolutionLabel && state.allyAI && state.ally) {
       evolutionLabel = ` · IA G${state.allyAI.generation} ${state.ally.role}`;
     }
-    state.message = `Round terminé : +${bonus} points${evolutionLabel}`;
+    state.message = `Round terminé : +${bonus} points${evolutionLabel}${squadLabel}`;
     state.messageTime = 3;
   }
 
@@ -465,15 +535,32 @@
     state.allyKills = 0;
     state.allyObservationTimer = 0;
     state.allyRoleTimer = 0;
+    state.director = GameAI.createDirector();
+    state.enemySquad = GameAI.createSquad();
+    state.enemyLearner = GameAI.createLearner();
+    state.playerHistory = [];
+    state.playerHistoryTimer = 0;
+    state.aiTime = 0;
+    state.utilityTimer = 0;
+    state.directorTimer = 10;
+    state.narrativeTimer = 25;
+    state.mapVersion = 0;
     AntiCheat.reset();
     loadArena(0);
   }
 
   function spawnEnemy() {
     if (!arena || !arena.enemySpawns.length) return;
-    const spawn = arena.enemySpawns[Math.floor(Math.random() * arena.enemySpawns.length)];
+    const director = state.director || GameAI.createDirector();
+    let spawn = arena.enemySpawns[Math.floor(Math.random() * arena.enemySpawns.length)];
+    const prediction = GameAI.predictPlayer(state.playerHistory, 0.5);
+    if (director.difficulty > 0.65 && prediction && Math.random() < 0.25) {
+      const candidates = arena.enemySpawns.filter(point => Math.hypot(point.x - prediction.x, point.y - prediction.y) < 5);
+      if (candidates.length) spawn = candidates[Math.floor(Math.random() * candidates.length)];
+    }
     let type = 'soldier';
     if (state.mode === 'mutation') type = 'monster';
+    else if (state.enemySquad) type = GameAI.chooseSpawnType(state.enemySquad);
     else {
       const roll = Math.random();
       if (roll < 0.2) type = 'rusher';
@@ -487,13 +574,49 @@
       tank: { hp: 200, speed: 0.5, damage: 20 },
       sniper: { hp: 80, speed: 0.4, damage: 25 }
     }[type];
-    state.enemies.push({ x: spawn.x, y: spawn.y, hp: stats.hp, cooldown: 0, type, speed: stats.speed, damage: stats.damage });
+    const strategy = state.enemySquad ? state.enemySquad.active : { aggression: 0.5, support: 0.5 };
+    const maxHp = Math.round(stats.hp * director.healthMultiplier * (0.9 + strategy.support * 0.2));
+    state.enemies.push({
+      x: spawn.x,
+      y: spawn.y,
+      hp: maxHp,
+      maxHp,
+      cooldown: 0,
+      type,
+      speed: stats.speed,
+      damage: stats.damage * director.damageMultiplier * (0.9 + strategy.aggression * 0.2),
+      intent: 'aggressive',
+      aiTimer: Math.random() * 0.5,
+      path: [],
+      pathVersion: -1,
+      pathGoal: '',
+      pathTimer: 0,
+      flankSide: Math.random() < 0.5 ? -1 : 1
+    });
   }
 
   function spawnBoss() {
     if (!arena || !arena.enemySpawns.length) return;
+    const director = state.director || GameAI.createDirector();
     const spawn = arena.enemySpawns[Math.floor(Math.random() * arena.enemySpawns.length)];
-    state.enemies.push({ x: spawn.x, y: spawn.y, hp: 600, cooldown: 0, type: 'boss', speed: 0.5, damage: 30 });
+    const maxHp = Math.round(600 * director.healthMultiplier);
+    state.enemies.push({
+      x: spawn.x,
+      y: spawn.y,
+      hp: maxHp,
+      maxHp,
+      cooldown: 0,
+      type: 'boss',
+      speed: 0.5,
+      damage: 30 * director.damageMultiplier,
+      ai: { phase: 1, timer: 0, attack: 'slam' },
+      intent: 'aggressive',
+      path: [],
+      pathVersion: -1,
+      pathGoal: '',
+      pathTimer: 0,
+      flankSide: 1
+    });
     state.message = 'Boss arrivé !';
     state.messageTime = 3;
   }
@@ -505,9 +628,8 @@
       state.spawnTimer = 0;
       return;
     }
-    const count = state.mode === 'mutation'
-      ? Math.min(1 + state.wave, arena.enemySpawns.length)
-      : Math.min(2 + state.wave, arena.enemySpawns.length);
+    const baseCount = state.mode === 'mutation' ? 1 + state.wave : 2 + state.wave;
+    const count = Math.max(1, Math.min(arena.enemySpawns.length, Math.round(baseCount * (state.director ? state.director.spawnMultiplier : 1))));
     for (let i = 0; i < count; i += 1) spawnEnemy();
     state.spawnTimer = 0;
   }
@@ -550,6 +672,7 @@
         if (map[y][x] === 'S' || map[y][x] === 'F') arena.traps.push({ x, y, type: map[y][x] });
       }
     }
+    state.mapVersion += 1;
     state.message = 'Arène en mutation !';
     state.messageTime = 2;
   }
@@ -1359,6 +1482,20 @@
   }
 
   function updateEnemies(dt) {
+    state.utilityTimer -= dt;
+    if (state.utilityTimer <= 0 && state.enemies.length) {
+      const distances = state.enemies.map(enemy => Math.hypot(enemy.x - state.posX, enemy.y - state.posY));
+      const context = {
+        distance: distances.reduce((total, value) => total + value, 0) / distances.length,
+        enemyHealth: Math.min(...state.enemies.map(enemy => enemy.hp / (enemy.maxHp || 100))),
+        playerHealth: state.health / Math.max(1, maxHealth()),
+        allyHealth: state.ally ? 0.8 : 0.2,
+        enemyCount: state.enemies.length
+      };
+      const intent = GameAI.chooseAction(state.enemyLearner, context);
+      for (const enemy of state.enemies) enemy.intent = enemy.type === 'tank' ? 'defensive' : intent;
+      state.utilityTimer = 1;
+    }
     for (const enemy of state.enemies) {
       if (state.gameOver) return;
       if (enemy.blind > 0) {
@@ -1369,6 +1506,32 @@
       const dy = state.posY - enemy.y;
       const distance = Math.hypot(dx, dy);
       enemy.cooldown -= dt;
+      if (enemy.type === 'boss') {
+        const bossUpdate = GameAI.updateBoss(enemy, { health: state.health / Math.max(1, maxHealth()) }, dt);
+        if (bossUpdate.changed) {
+          enemy.damage = (25 + bossUpdate.phase * 5) * (state.director ? state.director.damageMultiplier : 1);
+          state.message = `Boss phase ${bossUpdate.phase} : ${bossUpdate.attack}`;
+          state.messageTime = 2;
+        }
+      }
+      const prediction = GameAI.predictPlayer(state.playerHistory, 0.35) || { x: state.posX, y: state.posY };
+      let targetX = prediction.x;
+      let targetY = prediction.y;
+      let speedFactor = 1;
+      if (enemy.intent === 'aggressive') {
+        const side = enemy.flankSide || 1;
+        const length = distance || 1;
+        targetX += -dy / length * side * 1.5;
+        targetY += dx / length * side * 1.5;
+        speedFactor = 1.15;
+      } else if (enemy.intent === 'defensive' && distance < 4) {
+        targetX = enemy.x + (enemy.x - state.posX);
+        targetY = enemy.y + (enemy.y - state.posY);
+        speedFactor = 0.8;
+      } else if (enemy.intent === 'support') {
+        enemy.hp = Math.min(enemy.maxHp || 100, enemy.hp + 3 * dt);
+        speedFactor = 0.9;
+      }
       if (enemy.type === 'sniper' || enemy.type === 'boss') {
         const maxRange = enemy.type === 'boss' ? 12 : 10;
         if (distance <= 3 && enemy.cooldown <= 0) {
@@ -1389,18 +1552,13 @@
             if (state.health <= 0) endGame();
           }
         } else if (distance >= maxRange) {
-          const speed = enemy.speed * dt;
-          if (canMove(enemy.x + dx / distance * speed, enemy.y)) enemy.x += dx / distance * speed;
-          if (canMove(enemy.x, enemy.y + dy / distance * speed)) enemy.y += dy / distance * speed;
+          moveEnemyToward(enemy, targetX, targetY, enemy.speed * dt * speedFactor, dt);
         }
         continue;
       }
       if (distance > 0.55) {
-        const speed = (enemy.speed || 0.7 + state.wave * 0.08) * dt;
-        const moveX = dx / distance * speed;
-        const moveY = dy / distance * speed;
-        if (canMove(enemy.x + moveX, enemy.y)) enemy.x += moveX;
-        if (canMove(enemy.x, enemy.y + moveY)) enemy.y += moveY;
+        const speed = (enemy.speed || 0.7 + state.wave * 0.08) * dt * speedFactor;
+        moveEnemyToward(enemy, targetX, targetY, speed, dt);
       }
       if (distance < 0.75 && enemy.cooldown <= 0) {
         state.health -= enemy.damage * (state.ally && state.ally.role === 'tank' && Math.hypot(state.ally.x - state.posX, state.ally.y - state.posY) < 5 ? 0.9 : 1);
@@ -1533,6 +1691,25 @@
     if (!AntiCheat.validateMovement(Math.hypot(state.posX - previousX, state.posY - previousY))) {
       state.posX = previousX;
       state.posY = previousY;
+    }
+    state.aiTime += dt;
+    state.playerHistoryTimer -= dt;
+    if (state.playerHistoryTimer <= 0) {
+      state.playerHistory.push({ x: state.posX, y: state.posY, t: state.aiTime });
+      if (state.playerHistory.length > 12) state.playerHistory.shift();
+      state.playerHistoryTimer = 0.1;
+    }
+    state.directorTimer -= dt;
+    if (state.directorTimer <= 0) {
+      GameAI.updateDirector(state.director, { ...getPlayerObservation(), kills: state.kills });
+      state.directorTimer = 15;
+    }
+    state.narrativeTimer -= dt;
+    if (state.narrativeTimer <= 0) {
+      const narrative = GameAI.generateNarrative(getPlayerObservation());
+      state.message = `Mission IA : ${narrative.text}`;
+      state.messageTime = 4;
+      state.narrativeTimer = 35;
     }
     updateEnemies(dt);
     if (state.gameOver) return;
@@ -1784,6 +1961,8 @@
     if (state.malusTimer > 0) ctx.fillText(state.malus, width - 16, 210);
     ctx.fillText(`Comp ${state.skillPoints} · Rép ${state.reputation} · Mat ${state.materials}`, width - 16, 236);
     ctx.fillText(`V${state.skills.vitality} D${state.skills.damage} C${state.skills.cooldown}`, width - 16, 262);
+    if (state.director) ctx.fillText(`Director ${Math.round(state.director.difficulty * 100)}%`, width - 16, 282);
+    if (state.enemySquad) ctx.fillText(`Escouade G${state.enemySquad.generation}`, width - 16, 306);
     if (state.synergyActive > 0) ctx.fillText(`Synergie ${Math.ceil(state.synergyActive)}s`, width - 16, 132);
     ctx.fillText(`${state.character === 'pool' ? 'Opérateur' : 'Capacité'} ${state.abilityCooldown > 0 ? Math.ceil(state.abilityCooldown) + 's' : 'PRÊTE'}`, width - 16, 158);
     if (state.reloading > 0) {
