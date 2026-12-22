@@ -4,6 +4,7 @@
   const canvas = document.getElementById('game');
   const ctx = canvas.getContext('2d');
   const FOV = Math.PI / 3;
+  const FOV_PLANE = Math.tan(FOV / 2);
   const GAME_MODES = ['elimination', 'survival', 'capture', 'extraction'];
   const CHARACTERS = {
     gwaenosaure: { name: 'Gwaenosaure', health: 80, speed: 1.2, damage: 1.1, utility: 3, portrait: 'characters/gwaenosaure.png' },
@@ -1311,9 +1312,9 @@
           state.message = enemy.type === 'boss' ? 'Boss attaque !' : 'Sniper touche !';
           state.messageTime = 1;
           if (state.health <= 0) endGame();
-        } else if (distance > 3 && distance < maxRange) {
+        } else if (distance > 3 && distance < maxRange && enemy.cooldown <= 0) {
           const wall = castRay(dx / distance, dy / distance);
-          if (wall.distance > distance && enemy.cooldown <= 0) {
+          if (wall.distance > distance) {
             state.health -= enemy.damage * (state.ally && state.ally.role === 'tank' && Math.hypot(state.ally.x - state.posX, state.ally.y - state.posY) < 5 ? 0.9 : 1);
             enemy.cooldown = 2;
             playTone(500, 0.08, 'square');
@@ -1566,8 +1567,8 @@
     const height = canvas.height;
     const dirX = Math.cos(state.angle);
     const dirY = Math.sin(state.angle);
-    const planeX = -dirY * Math.tan(FOV / 2);
-    const planeY = dirX * Math.tan(FOV / 2);
+    const planeX = -dirY * FOV_PLANE;
+    const planeY = dirX * FOV_PLANE;
     ctx.fillStyle = '#090014';
     ctx.fillRect(0, 0, width, height / 2);
     ctx.fillStyle = '#05010d';
@@ -1587,32 +1588,34 @@
       ctx.lineTo(width / 2 + i * 120, height);
       ctx.stroke();
     }
-    zBuffer = new Array(width).fill(Infinity);
-    for (let x = 0; x < width; x += 2) {
+    if (zBuffer.length !== width) zBuffer = new Array(width);
+    zBuffer.fill(Infinity);
+    const rayStep = width >= 2560 ? 4 : width >= 1600 ? 3 : 2;
+    for (let x = 0; x < width; x += rayStep) {
       const cameraX = 2 * x / width - 1;
       const rayX = dirX + planeX * cameraX;
       const rayY = dirY + planeY * cameraX;
       const hit = castRay(rayX, rayY);
+      const nextX = Math.min(width, x + rayStep);
       const lineHeight = height / hit.distance;
       const shade = Math.max(35, 150 - hit.distance * 18);
       if (hit.cell === 'S') ctx.fillStyle = 'rgb(120,20,40)';
       else if (hit.cell === 'F') ctx.fillStyle = 'rgb(140,70,20)';
       else if (hit.cell === 'D') ctx.fillStyle = `rgb(${shade * 0.45},${shade * 0.2},${shade * 0.55})`;
       else ctx.fillStyle = hit.side === 0 ? `rgb(${shade * 0.25},${shade * 0.15},${shade * 0.45})` : `rgb(${shade * 0.15},${shade * 0.25},${shade * 0.5})`;
-      ctx.fillRect(x, height / 2 - lineHeight / 2, 2, lineHeight);
+      ctx.fillRect(x, height / 2 - lineHeight / 2, nextX - x, lineHeight);
       ctx.strokeStyle = hit.cell === 'S' ? '#ff2b2b' : hit.cell === 'F' ? '#ff8a2b' : hit.cell === 'D' ? '#ffd34d' : hit.side === 0 ? '#ff2bd6' : '#00f0ff';
       ctx.shadowColor = ctx.strokeStyle;
       ctx.shadowBlur = 8;
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(x, height / 2 - lineHeight / 2);
-      ctx.lineTo(x + 2, height / 2 - lineHeight / 2);
+      ctx.lineTo(nextX, height / 2 - lineHeight / 2);
       ctx.moveTo(x, height / 2 + lineHeight / 2);
-      ctx.lineTo(x + 2, height / 2 + lineHeight / 2);
+      ctx.lineTo(nextX, height / 2 + lineHeight / 2);
       ctx.stroke();
       ctx.shadowBlur = 0;
-      zBuffer[x] = hit.distance;
-      zBuffer[Math.min(width - 1, x + 1)] = hit.distance;
+      zBuffer.fill(hit.distance, x, nextX);
     }
     const enemies = [...state.enemies].sort((a, b) => {
       return Math.hypot(b.x - state.posX, b.y - state.posY) - Math.hypot(a.x - state.posX, a.y - state.posY);

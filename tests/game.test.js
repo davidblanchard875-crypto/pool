@@ -65,6 +65,17 @@ test('POOL détruit les blocs D et crée des effets', () => {
   api.render();
 });
 
+test('le rendu haute résolution remplit tout le z-buffer', () => {
+  const game = createGame();
+  const canvas = game.context.document.getElementById('game');
+  canvas.width = 1920;
+  canvas.height = 1080;
+  game.api.render();
+  const buffer = game.api.getZBuffer();
+  assert.equal(buffer.length, 1920);
+  assert.ok(buffer.every(distance => Number.isFinite(distance)));
+});
+
 test('les murs solides ne sont pas détruits', () => {
   const { api } = createGame();
   const arena = prepareOperator(api);

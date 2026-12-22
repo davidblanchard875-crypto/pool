@@ -58,8 +58,8 @@ const ArenaSystem = (() => {
     const reachable = [];
     const queue = [[startX, startY]];
     const seen = new Set([`${startX},${startY}`]);
-    while (queue.length) {
-      const [x, y] = queue.shift();
+    for (let head = 0; head < queue.length; head += 1) {
+      const [x, y] = queue[head];
       if (grid[y][x] === '.') reachable.push({ x: x + 0.5, y: y + 0.5 });
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const nx = x + dx;
